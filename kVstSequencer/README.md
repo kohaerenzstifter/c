@@ -2,27 +2,30 @@
 Remember those typical wobbling and sliding baselines you would create with the Roland TB 303 step sequencer? Remember how easy it was to create rhythms with TR 808/909? Nowadays, instead of using (expensive) real instruments, many people resort to VST synths for their sound creations. Alas, creating pattern just isn't so much fun with your DAW's composer as it used to be with the Roland step sequencers, don't you think?
 As a Linux user, I soon found myself searching for (Linux-compatible) step sequencer plugins to trigger my DAW's synths - with very scarce results. So I decided to write my own, which, as I found out, could be easily done with the help of the [JUCE](https://www.juce.com/ "JUCE") framework. If this made you curious, do read on how to build and use kVstSequencer.
 
+## Features at a Glance
+- **Hierarchical pattern tree**: Organise patterns into parent/child trees (`Note`, `Controller`, and `Dummy` patterns) so rhythmic variations and controller automation stay tightly locked to a shared groove.
+- **TB-303 style Slide, Tied Notes & Accent**: Per-step `SLIDE` produces overlapping legato notes for pitch glides, seamless tied notes on repeated pitches, or full-gate notes before rests; configurable velocity presets emulate accents.
+- **MIDI CC sequencing**: Sequence MIDI controller (CC) automation on any MIDI channel (`1–16`) and CC number (`1–127`), complete with a `Trigger` button for auditioning and DAW MIDI-learn.
+- **Per-pattern Shuffle (Swing)**: Delay offbeat 8th notes from `0%` (straight) to `100%` (triplet swing), either independently per pattern or inherited from its parent.
+- **Live Mode & 12 Pattern Banks**: Store up to 12 complete pattern trees in banks (`c0`–`b0`) and switch between them live via incoming MIDI notes, with incoming note velocity scaling the output velocity in real time.
+- **Flexible resolution & length**: Up to `512` bars per pattern and power-of-two step resolutions up to `16384` steps/bar (Note) or `131072` steps/bar (Controller/Dummy), with a scrollable step grid, beat shading, and live playback marker.
+- **Smart randomisation & locking**: Randomise the current bar with configurable step density (`0–100%`) and octave range while respecting per-step locks, slide locks, and parent/child constraints.
+- **Pattern shifting & persistence**: Rotate patterns (and all child patterns proportionally) left or right, export/import pattern trees as `.ksq` files, and automatically save/restore the entire state (including all 12 banks and Live Mode) with your DAW project.
+
 # How to build
-## Install required packages
-~~~~
-sudo apt-get install git pkg-config build-essential libasound2-dev libfreetype6-dev libcurl4-gnutls-dev libx11-dev libxext-dev libxinerama-dev libglib2.0-dev mesa-common-dev libxrandr-dev libxcursor-dev libgtk2.0-dev libcairo2-dev libwebkitgtk-3.0-dev libwebkit2gtk-4.0-dev libgl1-mesa-dev
-~~~~
+kVstSequencer is built as a **VST3** plugin using [JUCE](https://juce.com/ "JUCE") and CMake (no legacy Steinberg VST2 SDK required).
 
-## Get JUCE
-kVstSequencer is made with the [JUCE](https://www.juce.com/ "JUCE") framework, which needs to be cloned as follows:
+## Install required packages (Ubuntu / Debian)
+On modern Ubuntu/Debian systems, JUCE and the VST3 SDK headers can be installed directly from the distribution repositories:
 
 ~~~~
-cd ~
-mkdir -p github/WeAreROLI/
-cd github/WeAreROLI/
-git clone https://github.com/WeAreROLI/JUCE.git
+sudo apt-get install git cmake build-essential pkg-config libglib2.0-dev juce-modules-source libvst3sdk-dev libxcursor-dev libxcomposite-dev
 ~~~~
 
-## Get the VST SDK
-You also need the Steinberg VST SDK. When I started out with kVstSequencer, my DAW (Bitwig) didn't yet feature support for VST 3 plugins, so I set up for a VST 2 plugin. Unfortunately, the most up-to-date version of the SDK doesn't even support VST 2 plugin builds any more, so you'll need to download an older version. [This one](https://www.steinberg.net/sdk_downloads/vstsdk366_27_06_2016_build_61.zip "This one") is still working, so download and extract to ~/VST_SDK/.
+*(If your distribution does not ship `juce-modules-source`, install the development libraries instead—`libasound2-dev libfreetype-dev libfontconfig-dev libgl-dev libgtk-3-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libglib2.0-dev`—clone JUCE via `git clone https://github.com/juce-framework/JUCE.git`, and pass `-DJUCE_PATH=/path/to/JUCE` to `cmake` below.)*
 
 ## Check out libkohaerenzstiftung and kVstSequencer itself
-kVstSequencer also relies on libkohaerenzstiftung, my tiny little utility library with defines and functions I commonly use across my different projects. You can either clone my whole C repository or just sparse-check out kVstSequencer and libkohaerenzstiftung:
+kVstSequencer also relies on `libkohaerenzstiftung`, my tiny utility library with defines and functions I commonly use across my different projects. You can either clone the whole C repository or sparse-check out just `kVstSequencer` and `libkohaerenzstiftung`:
 
 ~~~~
 cd ~
@@ -36,20 +39,31 @@ echo "kVstSequencer" >> .git/info/sparse-checkout
 git pull origin master
 ~~~~
 
-## Build kVstSequencer
+## Build kVstSequencer (VST3)
 
 ~~~~
-cd ~/github/kohaerenzstifter/c/kVstSequencer/Builds/LinuxMakefile/
-make VST_PATH=~/VST_SDK/ KOHAERENZSTIFTUNG_PATH=~/github/kohaerenzstifter/c/kohaerenzstiftung/ JUCE_PATH=~/github/WeAreROLI/JUCE/
+cd ~/github/kohaerenzstifter/c/kVstSequencer
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
 ~~~~
 
-The "build" subdirectory should now contain the plugin named "kVstSequencer.so".
+Optional CMake variables:
+- `-DJUCE_PATH=/path/to/JUCE`: Use a local JUCE checkout instead of the system `juce-modules-source` package.
+- `-DKOHAERENZSTIFTUNG_PATH=/path/to/kohaerenzstiftung`: Override the `libkohaerenzstiftung` path (defaults to `../kohaerenzstiftung`).
 
-## How to use
-# Creating a TB 303 style baseline
+The built VST3 bundle will be created at:
 
-I have tested kVstSequencer under Linux with Bitwig and will show you briefly how this is done. Please note that some of the features I describe here are NOT possible in Bitwig 1.x, but Bitwig 2.x can be downloaded and run for free in demo mode to try for yourself!
-First you have to tell Bitwig where it can find the step sequencer plugin, so on the right side of the screen, make the "Files Browser" appear, next right-click on "Library Locations" and then on "Add Plug-in Location" and select the correct path (e.g. ~/github/kohaerenzstifter/c/kVstSequencer/Builds/LinuxMakefile/build):
+~~~~
+build/kVstSequencer_artefacts/Release/VST3/kVstSequencer.vst3
+~~~~
+
+Copy `kVstSequencer.vst3` into `~/.vst3/` (or add the `build/kVstSequencer_artefacts/Release/VST3` folder as a plug-in location in your DAW).
+
+# How to use
+## Creating a TB 303 style baseline
+
+I have tested kVstSequencer under Linux with Bitwig and will show you briefly how this is done. Please note that some of the features I describe here are NOT possible in Bitwig 1.x, but Bitwig 2.x (or newer) can be downloaded and run for free in demo mode to try for yourself!
+First you have to tell Bitwig where it can find the step sequencer plugin (unless you copied `kVstSequencer.vst3` into `~/.vst3/`), so on the right side of the screen, make the "Files Browser" appear, next right-click on "Library Locations" and then on "Add Plug-in Location" and select the correct path (e.g. `~/github/kohaerenzstifter/c/kVstSequencer/build/kVstSequencer_artefacts/Release/VST3`):
 
 ![1](https://github.com/kohaerenzstifter/c/blob/master/kVstSequencer/1.jpg)
 
@@ -151,41 +165,115 @@ Of course, this sounds boring, so let's just create a random pattern by clicking
 
 ![24](https://github.com/kohaerenzstifter/c/blob/master/kVstSequencer/24.jpg)
 
-# Some theory
+## Sequencing MIDI Controllers (CC Automation)
+In addition to notes, kVstSequencer can drive any MIDI CC parameter (such as filter cutoff, resonance, decay, or pan) in sync with your note patterns:
+
+1. Navigate to `<TOP>` (or to an existing pattern if you want the CC automation to only fire on active steps of that parent pattern) and click **`Children ...`** → **`Add`**.
+2. Select **`CONTROLLER`** as the pattern type, give it a descriptive name (e.g. `cutoff`), choose the target **channel** (`1–16`), and pick the MIDI **controller** number (`1–127`). Click **`OK`**, then **`Enter`** the new pattern.
+3. Click **`Values ...`** → **`Add`** to define the CC values you want to step through:
+   - Enter an optional **name** (defaults to the numeric value if left blank).
+   - Set **controller value** (`0–127`) using `-`/`+`, by clicking the number to type it directly, or by clicking **`Random`**.
+   - Click **`Trigger`** to immediately send that MIDI CC message to your DAW/synth. This is handy both for previewing the sound and for using your DAW's MIDI Learn feature to map the CC number to a synth knob.
+   - Click **`OK`** to save the value.
+4. Set the desired **`Bars ...`** and **`Steps per Bar ...`**, then click individual steps to cycle through your defined CC values (or click **`Randomise!`**). Each active step's blue shading reflects its numeric CC value.
+
+## Using Slide, Tied Notes, and Accent
+For **`NOTE`** patterns, every active step (except the very last step of the pattern) provides a **`SLIDE`** button and a slide **`LOCK`** button underneath it:
+
+- **Glide / Legato (different next pitch)**: When `SLIDE` is active (`!SLIDE`) and the following step plays a different note, kVstSequencer sends the new Note-On slightly before the previous Note-Off. On a monophonic/legato synth with glide enabled, this triggers a TB-303 style pitch slide.
+- **Tied / Sustained Notes (same next pitch)**: When `SLIDE` is active and the following step has the exact same note, sharp state, and octave, both steps are merged into a single continuous note without re-triggering the synth's envelope. You can chain multiple slides across consecutive identical steps to hold a note for as long as you like.
+- **Full-Gate Note (rest on next step)**: Normal (non-slide) notes end slightly before the next step (7/8 of a step duration). Turning on `SLIDE` before an empty step extends the note to the full step length.
+- **Accent**: Define two (or more) presets under **`Velocities ...`** (e.g. `80` for normal and `127` for accent) and map velocity to filter cutoff and volume in your synth. Active step buttons are shaded according to their assigned velocity so accents stand out visually.
+
+## Hierarchical Patterns & Dummy Patterns
 All this was just a little teaser to help you get started. I'm sure your imagination reaches far enough to envision how to also set up a TR 808/909 style drum machine and stuff like this.
 Let's now delve a little bit into theory.
-In kVstSequencer, patterns are hierarchically organised, with the root pattern at the very top. The root pattern is where you stand before setting up any pattern on your own. That's why you have to click on "Children" when adding a new pattern: You're adding a child pattern to the root pattern.
+In kVstSequencer, patterns are hierarchically organised, with the root pattern (`<TOP>`) at the very top. The root pattern is where you stand before setting up any pattern on your own. That's why you have to click on "Children" when adding a new pattern: You're adding a child pattern to the root pattern.
 
-When setting up a new pattern, you can choose between three pattern types: Note, Controller and Dummy. Note patterns are there to play notes, Controller patterns control MIDI controllers and Dummy pattern don't seem to do anything, right? Well, not quite.
-The parent->child relationship mandates, that a step in a child pattern may only be set, if the corresponding step in the parent pattern is also set. But what's the corresponding parent pattern for a step?
-Let's first imagine a parent pattern with 1 bar and 4 steps per bar that has a child pattern, also with 1 bar and 4 steps per bar. This is easy: The corresponding step for step 1 in the child pattern is step 1 in the parent pattern, the corresponding step for step 2 in the child pattern is step 2 in the parent pattern, and so on.
-Now let's imagine a parent pattern with 1 bar and 4 steps per bar that has a child pattern with 2 bars and 4 steps per bar. The relationships are as follows: Step 1 in the parent pattern corresponds to step 1 in the child pattern, Step 2 in the parent pattern corresponds to step 2 in the child pattern, ..., step 1 in the parent pattern also corresponds to step 5 in the child pattern, step 2 in the parent pattern also corresponds to step 6 in the child pattern, ... you recognise a pattern here, right (no pun intended)?
+When setting up a new pattern, you can choose between three pattern types: **Note**, **Controller**, and **Dummy**. Note patterns play MIDI notes, Controller patterns send MIDI CC messages, and Dummy patterns send no MIDI output of their own—instead, they act as structural rhythmic masks for their children.
 
-As a last example, imagine a parent pattern with 1 bar and 4 steps per bar that has a child pattern with 2 bars and 8 steps per bar. The relationships are as follows: Step 1 in the parent pattern corresponds to steps 1 and 2 in the child pattern, step 2 in the parent pattern corresponds to steps 3 and 4 in the child pattern, ..., step 1 in the parent pattern also corresponds to steps 9 and 10 in the child pattern, and so on and so forth. I think you got the point.
+The parent→child relationship mandates that a step in a child pattern may only be set if the corresponding step in the parent pattern is also set. But what is the corresponding parent step for a child step?
+- Imagine a parent pattern with 1 bar and 4 steps per bar, and a child pattern also with 1 bar and 4 steps per bar. Step 1 in the parent corresponds to step 1 in the child, step 2 to step 2, and so on.
+- Now imagine the parent still has 1 bar and 4 steps per bar, while the child has 2 bars and 4 steps per bar. Step 1 in the parent corresponds to steps 1 and 5 in the child, step 2 to steps 2 and 6, etc.
+- Finally, imagine the parent has 1 bar and 4 steps per bar, while the child has 2 bars and 8 steps per bar. Step 1 in the parent corresponds to steps 1, 2, 9, and 10 in the child, step 2 to steps 3, 4, 11, and 12, and so on.
 
-Yes I know, you'll be asking yourself, what happens if your parent pattern has 16 steps per bar and your child pattern only 4, and stuff like this. The simple answer to all these kinds of questions is: The number of steps per bar in a child pattern is guaranteed to be a multiple of the number of steps per bar in the parent pattern. And the number of bars in a child pattern is also guaranteed to be a multiple of the number of bars in the parent pattern. Full stop.
+The number of steps per bar in a child pattern is always guaranteed to be a power-of-two multiple of its parent's steps per bar, and the number of bars is always a multiple of its parent's bars. Because of this, you cannot change **`Bars ...`** or **`Steps per Bar ...`** on a pattern while it has children, nor can you delete a pattern while it still has children.
 
-And by the way: The root pattern is simply a pattern of type dummy, 1 step per bar, 1 bar. And that one step is always set. Just think about it ;-)
+And by the way: the root pattern (`<TOP>`) is simply a `Dummy` pattern with 1 bar and 1 step per bar, where that single step is always set.
 
-# Buttons
-Let's also give you a quick overview of the buttons:
+### Practical Example: Using a Dummy Pattern as a Shared Groove
+1. Under `<TOP>`, add a **`DUMMY`** pattern called `groove` with `1` bar and `16` steps per bar, and activate the steps where you want musical activity (e.g. a syncopated rhythm).
+2. Inside `groove`, click **`Children ...`** → **`Add`** to create a **`NOTE`** pattern (`bass`) and a **`CONTROLLER`** pattern (`filter`).
+3. Now when you click **`Randomise!`** in `bass` or `filter`, notes and filter movements will only ever land on the steps enabled in `groove`—inactive parent steps are automatically locked out.
+4. You can also set a **Shuffle** value on `groove` and enable **`Shuffle with parent`** on `bass` and `filter`, or use **`<< SHIFT`** / **`SHIFT >>`** on `groove` to shift the entire group of patterns together.
+5. If you ever want to detach a child pattern from its parent's step restrictions, open that child pattern and click **`Promote`** to move it directly under `<TOP>`.
 
-Parent: Changes to the parent pattern of the currently active pattern
-Top: Takes you to the root pattern
-Promote: Makes the root pattern "adopt" the current pattern from the current pattern, in order to disable any restrictions as to which steps may be set.
-Store: Stores the current pattern and all of its children in a file.
-Load: Loads patterns from a file and hooks them into the list of child patterns of the root pattern.
-Bars: Set number of bars for current pattern.
-Steps per Bar: set number of steps per bar for current pattern
-Children: add or delete the current pattern's children
-Siblings: add or delete the current pattern's siblings
-Previous/Next: Change to the next or previous bar
-Values: Add, delete or edit the possible values.
-Velocities: Add, delete or edit the possible velocities
-Randomise: Randomise a pattern.
-<< SHIFT: shift the current pattern one step to the left
-SHIFT >>: shift the current pattern one step to the right
+## Shuffle (Swing) & Parent Inheritance
+kVstSequencer supports per-pattern shuffle (swing) from `0%` (straight) to `100%` (triplet swing):
 
-You'll also notice that each step has a LOCK button above it. Locking a step means you can't change its value. And that is also respected by "Randomise".
-In the case of note type patterns, each step also has a slide button, which should be self-explanatory. There's also a "LOCK SLIDE" button beneath the slide button that lets you lock only the slide status of a step.
+- Shuffle delays the offbeat eighth notes (the second half of every beat) toward triplet timing. It takes effect whenever a pattern has at least 8 internal event steps per bar (which is always true for Note patterns and true for Controller patterns with 8 or more steps per bar).
+- **Adjusting Shuffle**: Use the Shuffle spin box (`0–100`) via its **`-`** / **`+`** buttons, or click the number to type a percentage directly.
+- **Inheriting Shuffle from a Parent**: On any non-root pattern, click **`Shuffle with parent`** to link its shuffle percentage to its parent pattern (recursively up the tree). While linked, the spin box displays the inherited value and is disabled. Click **`Unshuffle from parent`** to break the link—the currently inherited value is copied into the pattern as your starting point, and the spin box becomes editable again.
+
+## Live Mode & Pattern Banks (MIDI Triggering)
+Once you have built one or more full pattern arrangements, you can store up to **12** complete pattern trees in banks and trigger them live from a MIDI keyboard or DAW MIDI clip:
+
+1. **Assign a pattern tree to a bank**:
+   - Return to the root level by clicking **`Top!`**. At `<TOP>`, the top-left buttons change to **`Go Live!`** and **`Assign ...`**.
+   - Click **`Assign ...`** to open the 12-bank dialog, mapped chromatically to MIDI notes **`c0`** through **`b0`** (MIDI note numbers `24`–`35`).
+   - Click **`Place`** (or **`Replace`** if the slot is already occupied) next to a note to clone your current `<TOP>` pattern tree (including all children, values, velocities, and shuffle settings) into that bank.
+   - Repeat as needed for other variations (e.g. intro on `c0`, main groove on `c#0`, fill on `d0`).
+2. **Enter Live Mode**:
+   - At `<TOP>`, click **`Go Live!`** (enabled once at least one bank is occupied).
+   - Editing buttons are disabled while in Live Mode, and the second button becomes **`Go Unlive and Edit ...`**.
+3. **Trigger banks via MIDI**:
+   - Route MIDI notes `c0`–`b0` (MIDI notes `24`–`35`) into the kVstSequencer track while the DAW transport is playing.
+   - Pressing and holding a note activates the corresponding bank immediately (sending All Notes Off whenever the active bank changes).
+   - **Note stack**: Up to 20 simultaneously held trigger notes are tracked—the most recently pressed note plays, releasing it reverts to the previously held note's bank, and releasing all notes stops output.
+   - **Live Velocity Scaling**: The velocity of the incoming trigger Note-On scales the output velocity of all Note patterns in real time (`outputVelocity = (triggerVelocity * stepVelocity) / 127`).
+4. **Return to Edit Mode**:
+   - Click **`Go Unlive and Edit ...`** and click **`Edit`** next to any occupied bank. That bank is cloned back into the active editor as `<TOP>` (and global velocity scaling resets to `127`).
+
+## Saving, Loading & Project Persistence
+- **`.ksq` Pattern Files**:
+  - Click **`Store ...`** to save the currently open pattern and its entire child subtree to a `.ksq` file (the `.ksq` extension is appended automatically).
+  - Click **`Load ...`** to load a `.ksq` file into `<TOP>`. If the saved file was exported from `<TOP>` (a 1-step active dummy root), its children are merged directly into the current `<TOP>` pattern rather than creating an extra dummy layer.
+- **DAW Project State**:
+  - Saving your DAW project automatically persists your active pattern tree, Live Mode state, and all 12 pattern banks.
+
+# UI & Controls Reference
+
+## Top Control Row
+- **`Parent!`** *(or **`Go Live!`** at `<TOP>`)*: Moves one level up to the parent pattern. At `<TOP>`, switches into Live Mode (enabled when at least one bank is populated).
+- **`Top!`** *(or **`Assign ...`** at `<TOP>`, or **`Go Unlive and Edit ...`** in Live Mode)*: Jumps straight to `<TOP>`. At `<TOP>`, opens the 12-bank assignment dialog. In Live Mode, opens the banks dialog to pick a bank to edit.
+- **`Promote`**: Moves the current pattern directly under `<TOP>`, removing any step restrictions imposed by its previous parent. Disabled if the pattern is already a direct child of `<TOP>`.
+- **`Load ...` / `Store ...`**: Load or save pattern trees as `.ksq` files.
+- **`Bars ...`**: Sets the number of bars (`1` to `512`, in multiples of the parent's bar count). Disabled while the pattern has children. Increasing bars repeats existing bars into the new ones.
+- **`Steps per Bar ...`**: Sets the step resolution (power-of-two multiples of the parent's steps per bar, up to `16384` for Note patterns and `131072` for Controller/Dummy patterns). Disabled while the pattern has children. Increasing resolution expands existing steps across the new subdivisions; decreasing downsamples them.
+- **`Shuffle with parent` / `Unshuffle from parent` & Shuffle `0–100`**: Toggles shuffle inheritance from the parent pattern and adjusts this pattern's swing percentage (`0–100`).
+
+## Second Control Row
+- **`Children ...`**: Opens the child pattern list (`Enter`, `Delete` when childless, `Add`).
+- **`Siblings ...`**: Opens the sibling pattern list (other children of the current pattern's parent) to quickly switch between parallel tracks or add/delete siblings.
+- **`Previous` / `Next`**: Navigates between bars in multi-bar patterns.
+- **`Values ...`**: Opens the values dialog for `Note` or `Controller` patterns (`Edit`, `Delete`, `Add`). Values currently assigned to any step have their `Delete` button disabled; editing a value updates all steps using it immediately.
+  - **Note Value Setup**: Configure an optional **name** (auto-named e.g. `c# 2` if blank), pitch (**`c`–`b`** and **`sharp`** where applicable), and **octave** (`-2` to `8`, where `c 0` = MIDI note `24`; resulting MIDI pitches are clamped to `0–127`). Use **`Don't Randomise`** to keep the note name fixed while randomising only the octave, adjust **`Octave Random Range`** (`1`–`11`, default `3`; `1` disables octave randomisation), and click **`Random`** to roll a random note within those bounds.
+  - **Controller Value Setup**: Configure an optional **name**, **controller value** (`0–127`), click **`Trigger`** to send the CC immediately, or click **`Random`** to pick a random value `0–127`.
+- **`Velocities ...`** *(Note patterns only)*: Opens the velocity presets dialog (`0–127`, custom name, `Random`, `Edit`, `Delete` when unused). Editing a velocity updates all steps using it immediately.
+- **`Randomise!` & Probability `0–100`**: Randomises the **currently displayed bar** using the probability percentage (`0–100`, default `50`) for how likely each unlocked step is to be active. Respects step locks, slide locks, parent restrictions, and child requirements. Unlocked active note steps (except the last step) have a 50% chance of receiving `SLIDE`.
+
+## Step Grid
+When a pattern has more than 16 steps per bar, the step grid becomes horizontally scrollable. Each step column contains (from top to bottom):
+1. **Step number header**: Shaded according to rhythmic subdivision (bar/beat/sub-beat boundaries) for easy visual orientation.
+2. **Playback indicator**: Displays **`X`** on the step currently being played by the DAW transport.
+3. **`LOCK` / `!LOCK`**: Manually locks or unlocks a step so clicking it or pressing `Randomise!` cannot change it. The button is disabled when a step is locked by hierarchy rules (inactive parent step, or required by an active child step when fewer than 2 value/velocity choices exist).
+4. **Step button**: Click to cycle through the pattern's values (and value × velocity combinations for Note patterns) plus off/unset. Active steps are shaded according to their velocity (Note) or CC value (Controller).
+5. **`SLIDE` / `!SLIDE`** *(Note patterns only)*: Toggles slide/tie/full-gate on the step (disabled on unset steps, slide-locked steps, and the final step of the pattern).
+6. **Slide `LOCK` / `!LOCK`** *(Note patterns only)*: Locks only the step's slide state (also respected by `Randomise!`).
+
+## Bottom Control Row
+- **`<< SHIFT` / `SHIFT >>`**: Rotates all steps in the current pattern one step to the left or right (wrapping around) and proportionally shifts all child patterns along with it. Disabled if the pattern has fewer than 2 steps or if any step is locked by its parent.
+
+# Known Limitations
+- **Separate plugin process per instance**: kVstSequencer stores its pattern state in process-global variables, so multiple instances must **not** share the same plugin host process. If you use more than one instance of kVstSequencer in a project, configure your DAW to host each plugin instance in its own separate process (for example, in Bitwig Studio enable *Individually* plug-in hosting mode in *Settings → Plug-ins*).
 

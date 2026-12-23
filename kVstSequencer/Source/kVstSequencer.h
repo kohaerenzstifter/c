@@ -38,9 +38,11 @@ typedef struct {
 
 typedef ssize_t (*nullFunc_t)(void);
 
-#define MIDI_PITCH(n) \
+#define MIDI_PITCH_RAW(n) \
   (notes[(n)->noteValue->note].midiValue + \
   ((12 * (n)->noteValue->octave) + ((n)->noteValue->sharp ? 1 : 0)))
+#define MIDI_PITCH(n) \
+  ((MIDI_PITCH_RAW(n) < 0) ? 0 : (MIDI_PITCH_RAW(n) > 127) ? 127 : MIDI_PITCH_RAW(n))
 
 typedef enum {
 	noteOrControllerTypeNote,
@@ -223,7 +225,7 @@ typedef struct {
 #define SHUFFLING_WITH_PARENT(p) ((p)->shufflingWithParent)
 #define SHUFFLE(p) ((p)->shuffle)
 #define ACTUAL_SHUFFLE(p) \
-  SHUFFLING_WITH_PARENT((p)) ? getShuffle(PARENT((p))) : (p)->shuffle
+  (SHUFFLING_WITH_PARENT((p)) ? getShuffle(PARENT((p))) : (p)->shuffle)
 #define PTR_CHILDREN(p) (&((p)->children))
 #define CHILDREN(p) (*PTR_CHILDREN((p)))
 #define PTR_VALUES(p) (IS_DUMMY((p)) ? ((GSList **) SEGFAULT_POINTER) : \
@@ -297,8 +299,8 @@ typedef struct {
 #define EVENTSTEPS(p) (*PTR_EVENTSTEPS((p)))
 #define SZ_USERSTEP(p) (IS_DUMMY((p)) ? sizeof(dummyUserStep_t) : \
   IS_NOTE((p)) ? sizeof(noteUserStep_t) : sizeof(controllerUserStep_t))
-#define SZ_EVENTSTEP(p) (IS_NOTE((p)) ? sizeof(noteUserStep_t) : \
-  IS_CONTROLLER((p)) ? sizeof(controllerUserStep_t) : \
+#define SZ_EVENTSTEP(p) (IS_NOTE((p)) ? sizeof(noteEventStep_t) : \
+  IS_CONTROLLER((p)) ? sizeof(controllerEventStep_t) : \
   SEGFAULT_NUMBER)
 
 #define IS_SET(s, t) (((t) == patternTypeDummy) ? \
@@ -385,20 +387,34 @@ VARIABLE( \
   NULL \
 )
 
+typedef struct kVstThreads {
+	pthread_t input;
+	pthread_t output;
+} kVstThreads_t;
+
+typedef struct kVstPatterns {
+	volatile pattern_t *root;
+} kVstPatterns_t;
+
+typedef struct kVstNote {
+	uint8_t name;
+	gboolean sharpable;
+	int8_t midiValue;
+} kVstNote_t;
+
+typedef struct kVstListHolder {
+	volatile GSList *value;
+} kVstListHolder_t;
+
 VARIABLE( \
-  struct { \
-    pthread_t input; \
-    pthread_t output; \
-  }, \
+  kVstThreads_t, \
   threads, \
   { \
   } \
 )
 
 VARIABLE( \
-  struct { \
-    volatile pattern_t *root; \
-  }, \
+  kVstPatterns_t, \
   patterns,
   { \
     .root = NULL \
@@ -418,11 +434,7 @@ VARIABLE ( \
 )
 
 VARIABLE( \
-  struct { \
-    uint8_t name; \
-    gboolean sharpable; \
-    int8_t midiValue; \
-  }, \
+  kVstNote_t, \
   notes[7], \
   { \
     { NOTE_C COMMA TRUE COMMA 24 } COMMA \
@@ -436,9 +448,7 @@ VARIABLE( \
 )
 
 VARIABLE( \
-  struct { \
-    volatile GSList *value;
-  }, \
+  kVstListHolder_t, \
   notesOff,
   { \
     .value = NULL COMMA \
@@ -446,9 +456,7 @@ VARIABLE( \
 )
 
 VARIABLE( \
-  struct { \
-    volatile GSList *value;
-  }, \
+  kVstListHolder_t, \
   shuffledEvents,
   { \
     .value = NULL COMMA \
@@ -495,6 +503,7 @@ gboolean getLocked(gboolean *unlockable,
   void *step, pattern_t *pattern, uint32_t idx, gboolean onlyByParent);
 void guiSignalStep(int step);
 void guiSignalStop(void);
+void guiSignalStateLoaded(void);
 midiMessage_t *getNoteOffMidiMessage(noteEvent_t *noteEvent);
 midiMessage_t *getControllerMidiMessage(uint8_t parameter,
   int8_t value, uint8_t channel);

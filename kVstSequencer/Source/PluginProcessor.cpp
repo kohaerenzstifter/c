@@ -68,20 +68,24 @@ static void doPerformNoteEventStep(noteEventStep_t *noteEventStep,
 			midiMessage_t *midiMessage = getNoteOffMidiMessage(noteEvent);
 			fireMidiMessage(midiMessage, NULL);
 		}
-		notesOff.value = g_slist_delete_link((GSList *) notesOff.value,
-		  (GSList *) noteEventStep->offNoteEvent->off.noteOffLink);
-		noteEventStep->offNoteEvent->off.noteOffLink = NULL;
+		if (noteEventStep->offNoteEvent->off.noteOffLink != NULL) {
+			notesOff.value = g_slist_delete_link((GSList *) notesOff.value,
+			  (GSList *) noteEventStep->offNoteEvent->off.noteOffLink);
+			noteEventStep->offNoteEvent->off.noteOffLink = NULL;
+		}
 	}
 
 	if (noteEventStep->onNoteEvent != NULL) {
+		noteEvent_t *offNoteEvent =
+		  (noteEvent_t *) noteEventStep->onNoteEvent->on.offNoteEvent;
 		MidiMessage on =
 		  MidiMessage::noteOn(channel, MIDI_PITCH(noteEventStep->onNoteEvent),
 		    ((juce::uint8) ((velocity * noteEventStep->onNoteEvent->on.velocity) / 127)));
 		midiBuffer.addEvent(on, (*position)++);
-		notesOff.value =
-		  noteEventStep->onNoteEvent->on.offNoteEvent->off.noteOffLink =
-		  g_slist_prepend(((GSList *) notesOff.value), (GSList *)
-		  noteEventStep->onNoteEvent->on.offNoteEvent);
+		if (offNoteEvent->off.noteOffLink == NULL) {
+			notesOff.value = offNoteEvent->off.noteOffLink =
+			  g_slist_prepend(((GSList *) notesOff.value), offNoteEvent);
+		}
 	}
 }
 
@@ -384,7 +388,7 @@ static gboolean setRoot(MidiBuffer& midiBuffer)
 	if (nextPressedIdx > 0) {
 		int32_t idx = pressed[(nextPressedIdx - 1)] - notes[0].midiValue;
 
-		if (idx < ARRAY_SIZE(banks)) {
+		if ((idx >= 0) && (((size_t) idx) < ARRAY_SIZE(banks))) {
 			patterns.root = banks[idx];
 		}
 	}
@@ -402,6 +406,7 @@ static void performShuffled(double ppqPosition, MidiBuffer& midiBuffer, int32_t 
 		doPerformShuffled(shuffled, midiBuffer, position);
 		shuffledEvents.value = g_slist_delete_link(((GSList *) shuffledEvents.value),
 		  ((GSList *) shuffledEvents.value));
+		free(shuffled);
 	}
 }
 
@@ -419,8 +424,10 @@ static void process(
 	int32_t position = 0;
 	int32_t stepToSignal = -1;
 	uint64_t atMicrotick = 0;
+	int32_t timeSigNumerator = (currentPositionInfo->timeSigNumerator > 0) ?
+	  currentPositionInfo->timeSigNumerator : BEATS_PER_BAR;
 	double millionTimesNumerator =
-	  (((double) MILLION) * ((double) currentPositionInfo->timeSigNumerator));
+	  (((double) MILLION) * ((double) timeSigNumerator));
 
 	lock(FALSE);
 	locked = TRUE;
@@ -456,6 +463,7 @@ static void process(
 				mm = MidiMessage::controllerEvent(midiMessage->channel,
 				  midiMessage->controller.parameter,
 				  midiMessage->controller.value);
+				break;
 			default:
 				break;
 		}
@@ -469,10 +477,21 @@ static void process(
 		goto finish;
 	}
 
-	atMicrotick =
-	  (((double) currentPositionInfo->ppqPosition) * MILLION)
-	  * (((double) MAX_EVENTSTEPS_PER_BAR) / millionTimesNumerator);
-	if (!isPlaying) {
+	{
+		double rawMicrotick =
+		  (((double) currentPositionInfo->ppqPosition) * MILLION)
+		  * (((double) MAX_EVENTSTEPS_PER_BAR) / millionTimesNumerator);
+		if ((!(rawMicrotick >= 0.0)) || (rawMicrotick >= 1e18)) {
+			stopped = TRUE;
+			goto finish;
+		}
+		atMicrotick = (uint64_t) rawMicrotick;
+	}
+	if ((!isPlaying) || (nextEventStep > (atMicrotick + 1)) ||
+	  ((atMicrotick > nextEventStep) && ((atMicrotick - nextEventStep) > MAX_EVENTSTEPS_PER_BAR))) {
+		if (isPlaying) {
+			terror(allNotesOff(e))
+		}
 		nextEventStep = atMicrotick;
 	}
 
@@ -486,11 +505,13 @@ static void process(
 		nextEventStep++;
 	}
 	performShuffled(currentPositionInfo->ppqPosition, midiBuffer, &position);
-	stepToSignal = (nextEventStep - 1) % (MAX_BARS * MAX_EVENTSTEPS_PER_BAR);
-	guiSignalStep(stepToSignal);
+	if (nextEventStep > 0) {
+		stepToSignal = (nextEventStep - 1) % (MAX_BARS * MAX_EVENTSTEPS_PER_BAR);
+		guiSignalStep(stepToSignal);
+	}
 
 finish:
-	isPlaying = currentPositionInfo->isPlaying;
+	isPlaying = (!stopped) && currentPositionInfo->isPlaying;
 	free(midiMessage);
 	if (locked)  {
 		unlock();
@@ -572,15 +593,24 @@ static void teardownPatterns(void)
 {
 	MARK();
 
-	if (patterns.root == NULL) {
-		goto finish;
+	if ((!live) && (patterns.root != NULL)) {
+		freePattern(((pattern_t *) patterns.root));
 	}
-
-	freePattern(((pattern_t *) patterns.root));
 	patterns.root = NULL;
 
-finish:
-	return;
+	for (uint32_t i = 0; i < ARRAY_SIZE(banks); i++) {
+		if (banks[i] != NULL) {
+			freePattern(((pattern_t *) banks[i]));
+			banks[i] = NULL;
+		}
+	}
+
+	g_slist_free((GSList *) notesOff.value);
+	notesOff.value = NULL;
+	g_slist_free_full((GSList *) shuffledEvents.value, free);
+	shuffledEvents.value = NULL;
+	g_slist_free_full((GSList *) midiMessages, free);
+	midiMessages = NULL;
 }
 
 static void teardown(void)
@@ -591,6 +621,7 @@ static void teardown(void)
 	teardownPatterns();
 
 	delete criticalSection;
+	criticalSection = NULL;
 }
 
 KVstSequencerAudioProcessor::~KVstSequencerAudioProcessor()
@@ -822,6 +853,7 @@ void KVstSequencerAudioProcessor::setStateInformation (const void* data,
 */
 	uint32_t length = 0;
 	gboolean locked = FALSE;
+	gboolean stateChanged = FALSE;
 	MemoryInputStream *memoryInputStream = NULL;
 	pattern_t *pattern = NULL;
 	err_t err;
@@ -842,9 +874,11 @@ void KVstSequencerAudioProcessor::setStateInformation (const void* data,
 		terror(loadStorePattern(((pattern_t **) &pattern),
 		  memoryInputStream, TRUE, (pattern_t *) NULL, e))
 
+		stateChanged = TRUE;
 		terror(setLive(pattern, e))
 		pattern = NULL;
 	} else {
+		stateChanged = TRUE;
 		terror(setLive(NULL, e))
 	}
 
@@ -867,6 +901,9 @@ void KVstSequencerAudioProcessor::setStateInformation (const void* data,
 	}
 
 finish:
+	if (stateChanged) {
+		guiSignalStateLoaded();
+	}
 	if (locked)  {
 		unlock();
 	}

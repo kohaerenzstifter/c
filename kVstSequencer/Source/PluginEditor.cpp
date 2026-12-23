@@ -111,9 +111,10 @@ public:
 	virtual ~StepsViewport() override {
 		MARK();
 
-		//TODO: really delete?
+		setViewedComponent(NULL, FALSE);
 		if (this->stepsComponent != NULL) {
 			delete this->stepsComponent;
+			this->stepsComponent = NULL;
 		}
 	}
 
@@ -136,12 +137,13 @@ finish:
 	void setStepsComponent(CompositeComponent *stepsComponent, int width) {
 		MARK();
 
+		setViewedComponent(NULL, FALSE);
 		if (this->stepsComponent != NULL) {
 			delete this->stepsComponent;
 		}
 		if (stepsComponent != NULL) {
 			stepsComponent->setSize(width, this->getHeight());
-			setViewedComponent(stepsComponent);
+			setViewedComponent(stepsComponent, FALSE);
 		}
 		this->stepsComponent = stepsComponent;
 	}
@@ -167,6 +169,7 @@ public:
 		Colour *colour = new Colour(0x0, 0x0, 0x0);
 
 		this->setColour(Label::backgroundColourId, *colour);
+		delete colour;
 	}
 
 	virtual ~SimpleLabel() override {
@@ -286,11 +289,23 @@ finish:
 	return;
 }
 #endif
-static gboolean initialised = FALSE;
+static void destroyDialog(void);
+static void enterPattern(pattern_t *pattern);
+static volatile gboolean initialised = FALSE;
 
 void KVstSequencerAudioProcessorEditor::handleCommandMessage(int commandId)
 {
 	MARK();
+
+	if (!initialised) {
+		return;
+	}
+
+	if (commandId == -2) {
+		destroyDialog();
+		enterPattern(((pattern_t *) patterns.root));
+		return;
+	}
 
 #ifdef SIGNALLING
 #ifdef SIGNALLING_MUX
@@ -300,7 +315,7 @@ void KVstSequencerAudioProcessorEditor::handleCommandMessage(int commandId)
 
 	initErr(e);
 
-	if (signalling.rebuild.value) {
+	if (signalling.rebuild.value || (signalling.rebuild.criticalSection == NULL)) {
 		goto finish;
 	}
 	signalling.rebuild.criticalSection->enter();
@@ -328,7 +343,7 @@ void guiSignalStep(int step)
 {
 	MARK();
 
-	if (!initialised) {
+	if ((!initialised) || (application.kVstSequencerAudioProcessorEditor == NULL)) {
 		goto finish;
 	}
 
@@ -342,11 +357,25 @@ void guiSignalStop(void)
 {
 	MARK();
 
-	if (!initialised) {
+	if ((!initialised) || (application.kVstSequencerAudioProcessorEditor == NULL)) {
 		goto finish;
 	}
 
 	application.kVstSequencerAudioProcessorEditor->postCommandMessage(-1);
+
+finish:
+	return;
+}
+
+void guiSignalStateLoaded(void)
+{
+	MARK();
+
+	if ((!initialised) || (application.kVstSequencerAudioProcessorEditor == NULL)) {
+		goto finish;
+	}
+
+	application.kVstSequencerAudioProcessorEditor->postCommandMessage(-2);
 
 finish:
 	return;
@@ -519,7 +548,7 @@ public:
 		MARK();
 	}
 
-	void setValue(int32_t value, err_t *e) {
+	void setValue(int32_t value, err_t *e, gboolean notify = FALSE) {
 		MARK();
 
 		defineError()
@@ -529,6 +558,10 @@ public:
 		this->value = value;
 		this->label->setText(intToString(value));
 		this->setEnabled();
+
+		if (notify && (valueChangedListener != NULL)) {
+			valueChangedListener();
+		}
 
 finish:
 		return;
@@ -604,18 +637,22 @@ finish:
 			valid = FALSE;
 		}
 
+		if (string[0] == '-') {
+			number = -number;
+		}
+
 		if ((number < this->min)||(number > this->max)) {
 			valid = FALSE;
 		}
 
 		if (valid) {
-			this->value = (string[0] == '-') ? -number : number;
+			this->value = number;
 			if (valueChangedListener != NULL) {
 				valueChangedListener();
 			}
 		} else {
 			char buffer[ELEVEN];
-			snprintf(buffer, sizeof(buffer), "%u", this->value);
+			snprintf(buffer, sizeof(buffer), "%d", this->value);
 			((SimpleLabel *) label)->setText(buffer);
 		}
 
@@ -690,7 +727,7 @@ static void cbDecrement(void *data)
 		value = spinButton->less(value);
 	}
 
-	spinButton->setValue(value, NULL);
+	spinButton->setValue(value, NULL, TRUE);
 }
 
 static void cbIncrement(void *data)
@@ -706,7 +743,7 @@ static void cbIncrement(void *data)
 		value = spinButton->more(value);
 	}
 
-	spinButton->setValue(value, NULL);
+	spinButton->setValue(value, NULL, TRUE);
 }
 
 class DialogComponent : public Component
@@ -719,11 +756,7 @@ public:
 		this->compositeComponent = fnGetDialog(this);
 	}
 
-    virtual ~DialogComponent() {
-		MARK();
-
-		delete this->compositeComponent;
-	}
+    virtual ~DialogComponent();
 
 	void setDialogSize(int width, int height) {
 		MARK();
@@ -742,13 +775,22 @@ private:
 	CompositeComponent *compositeComponent;
 };
 
-static volatile struct {
-	DialogWindow *window;
-	DialogComponent *dialogComponent;
-} dialog = {
-	.window = NULL,
-	.dialogComponent = NULL
-};
+static Component::SafePointer<DialogWindow> dialogWindow;
+static DialogComponent *activeDialogComponent = NULL;
+
+DialogComponent::~DialogComponent()
+{
+	MARK();
+
+	if (activeDialogComponent == this) {
+		activeDialogComponent = NULL;
+		if (application.compositeComponent != NULL) {
+			application.compositeComponent->setEnabled(TRUE);
+		}
+	}
+
+	delete this->compositeComponent;
+}
 
 static void layout(Component *parent, Component *laymeOut)
 {
@@ -763,9 +805,16 @@ static void destroyDialog(void)
 {
 	MARK();
 
-	if (dialog.window != NULL) {
-		dialog.window->exitModalState(0);
-		dialog.window = NULL;
+	DialogWindow *window = dialogWindow.getComponent();
+	dialogWindow = (DialogWindow *) NULL;
+	activeDialogComponent = NULL;
+
+	if (window != NULL) {
+		window->exitModalState(0);
+	}
+
+	if (application.compositeComponent != NULL) {
+		application.compositeComponent->setEnabled(TRUE);
 	}
 }
 
@@ -855,7 +904,8 @@ static void cbDoAddPattern(void *data)
 	err_t *e = &err;
 	pattern_t  *pattern = NULL;
 	gboolean locked = FALSE;
-	const char *name = createPattern.nameEntry->getText().toRawUTF8();
+	String nameString = createPattern.nameEntry->getText();
+	const char *name = nameString.toRawUTF8();
 
 	initErr(e);
 
@@ -943,7 +993,8 @@ static void cbSetupNoteValue(void *data)
 	noteValue_t *noteValue = (noteValue_t *) data;
 	int8_t octave = setupValue.note.octaveSpinButton->value;
 	gboolean sharp = FALSE;
-	const char *name = setupValue.nameEntry->getText().toRawUTF8();
+	String nameString = setupValue.nameEntry->getText();
+	const char *name = nameString.toRawUTF8();
 
 	err_t err;
 	err_t *e = &err;
@@ -1053,7 +1104,8 @@ static void cbSetupControllerValue(void *data)
 	gboolean locked = FALSE;
 	uint32_t i = 0;
 	controllerValue_t *controllerValue = (controllerValue_t *) data;
-	const char *name = setupValue.nameEntry->getText().toRawUTF8();
+	String nameString = setupValue.nameEntry->getText();
+	const char *name = nameString.toRawUTF8();
 	uint8_t intValue = setupValue.controllerOrVelocity.valueSpinButton->value;
 	err_t err;
 	err_t *e = &err;
@@ -1119,6 +1171,10 @@ finish:
 	}
 }
 
+#define MIN_OCTAVE (-2)
+#define MAX_OCTAVE (8)
+#define MAX_OCTAVE_RAND_RANGE (MAX_OCTAVE - MIN_OCTAVE + 1)
+
 static void getLowestAndHighest(int32_t base, uint32_t range,
   int32_t *lowest, int32_t *highest)
 {
@@ -1138,12 +1194,18 @@ static void getLowestAndHighest(int32_t base, uint32_t range,
 	(*lowest) = (base - half);
 	(*highest) = (base + half);
 
-	if ((*lowest) < -128) {
-		(*highest) += (-128 - (*lowest));
-		(*lowest) = -128;
-	} else if ((*highest) > 127) {
-		(*lowest) += ((*highest) - 127);
-		(*highest) = 127;
+	if ((*lowest) < MIN_OCTAVE) {
+		(*highest) += (MIN_OCTAVE - (*lowest));
+		(*lowest) = MIN_OCTAVE;
+	} else if ((*highest) > MAX_OCTAVE) {
+		(*lowest) -= ((*highest) - MAX_OCTAVE);
+		(*highest) = MAX_OCTAVE;
+	}
+	if ((*lowest) < MIN_OCTAVE) {
+		(*lowest) = MIN_OCTAVE;
+	}
+	if ((*highest) > MAX_OCTAVE) {
+		(*highest) = MAX_OCTAVE;
 	}
 }
 
@@ -1341,6 +1403,11 @@ static CompositeComponent *getSetupNoteValueDialog(
 	SimpleLabel *randomDescriptionLabel = NULL;
 	SimpleToggleButton *noteRadios[ARRAY_SIZE(notes)];
 	int8_t octave = (noteValue == NULL) ? 0 : noteValue->octave;
+	if (octave < MIN_OCTAVE) {
+		octave = MIN_OCTAVE;
+	} else if (octave > MAX_OCTAVE) {
+		octave = MAX_OCTAVE;
+	}
 	gboolean sharp = (noteValue == NULL) ? FALSE : noteValue->sharp;
 	const char *name = (noteValue == NULL) ? "" : (char *) noteValue->name;
 	char note = (noteValue == NULL) ? notes[0].name : noteValue->note;
@@ -1368,11 +1435,11 @@ static CompositeComponent *getSetupNoteValueDialog(
 	lockToneCheckButton->setToggleState(FALSE, sendNotificationSync);
 
 	box = getBoxWithLabel(result, TRUE, "octave:");
-	octaveSpinButton = getSpinButton(box, -128, 127, octave,
+	octaveSpinButton = getSpinButton(box, MIN_OCTAVE, MAX_OCTAVE, octave,
 	  cbIncrementOctave, cbDecrementOctave, FALSE);
 
 	box = getBoxWithLabel(result, TRUE, "Octave Random Range");
-	octaveRandRangeSpinButton = getSpinButton(box, 1, 255, 3,
+	octaveRandRangeSpinButton = getSpinButton(box, 1, MAX_OCTAVE_RAND_RANGE, 3,
 	  cbIncrementByTwo, cbDecrementByTwo, FALSE);
 
 	randomDescriptionLabel = getLabel(box, NULL);
@@ -1970,7 +2037,7 @@ static void render(void)
 	stepsViewport->setStepsComponent(NULL, 0);
 #endif
 
-	if (live) {
+	if (live || (current.pattern == NULL)) {
 		goto finish;
 	}
 
@@ -2004,8 +2071,11 @@ static void render(void)
 	stepsViewport->setStepsComponent(stepsComponent, width);
 
 finish:
-	layout(application.kVstSequencerAudioProcessorEditor,
-	  application.compositeComponent);
+	if ((application.kVstSequencerAudioProcessorEditor != NULL) &&
+	  (application.compositeComponent != NULL)) {
+		layout(application.kVstSequencerAudioProcessorEditor,
+		  application.compositeComponent);
+	}
 #ifdef SIGNALLING
 	signalling.generation++;
 #ifdef SIGNALLING_MUX
@@ -2255,16 +2325,23 @@ static void cbSetupVelocity(void *data)
 	showDialog(getSetupValueDialog);
 }
 
+static gboolean isValueInUse(pattern_t *pattern, GSList *value);
+static gboolean isVelocityInUse(pattern_t *pattern, GSList *value);
+
 static void cbDeleteValue(void *data)
 {
 	MARK();
 
 	GSList *link = (GSList *) data;
 
-	freeValue(current.pattern, link->data);
+	lock(TRUE);
+	if (!isValueInUse(current.pattern, link)) {
+		freeValue(current.pattern, link->data);
 
-	VALUES(current.pattern) =
-	  g_slist_delete_link(VALUES(current.pattern), link);
+		VALUES(current.pattern) =
+		  g_slist_delete_link(VALUES(current.pattern), link);
+	}
+	unlock();
 
 	render();
 
@@ -2277,10 +2354,14 @@ static void cbDeleteVelocity(void *data)
 
 	GSList *link = (GSList *) data;
 
-	freeControllerValue(((controllerValue_t *) link->data));
+	lock(TRUE);
+	if (!isVelocityInUse(current.pattern, link)) {
+		freeControllerValue(((controllerValue_t *) link->data));
 
-	VELOCITIES(current.pattern) = 
-	  g_slist_delete_link(VELOCITIES(current.pattern), link);
+		VELOCITIES(current.pattern) = 
+		  g_slist_delete_link(VELOCITIES(current.pattern), link);
+	}
+	unlock();
 
 	render();
 
@@ -2602,6 +2683,7 @@ static char *getPath(gboolean load, err_t *e)
 	const char *string = NULL;
 	char *result = NULL;
 	bool success = FALSE;
+	String pathString;
 
 	FileChooser fileChooser("Select path ...",
 	  File::getSpecialLocation (File::userHomeDirectory),
@@ -2614,7 +2696,8 @@ static char *getPath(gboolean load, err_t *e)
 	}
 	terror(failIfFalse(success))
 
-	string = fileChooser.getResult().getFullPathName().toRawUTF8();
+	pathString = fileChooser.getResult().getFullPathName();
+	string = pathString.toRawUTF8();
 	if (g_str_has_suffix(string, EXTENSION)) {
 		result = strdup(string);
 	} else {
@@ -2644,7 +2727,7 @@ static void cbLoad(void *data)
 	terror(failIfFalse(((file = new File(path)) != NULL)))
 	terror(failIfFalse(((fileInputStream =
 	  new FileInputStream(*file)) != NULL)))
-	terror(fileInputStream->openedOk())
+	terror(failIfFalse(fileInputStream->openedOk()))
 	terror(loadStorePattern(&pattern, fileInputStream, TRUE,
 	  (pattern_t *) patterns.root, e))
 	lock(TRUE);
@@ -2655,9 +2738,13 @@ static void cbLoad(void *data)
 		  cur = g_slist_next(cur)) {
 			pattern_t *child = (pattern_t *) cur->data;
 
+			PARENT(child) = (pattern_t *) patterns.root;
 			patterns.root->children =
 			  g_slist_append((GSList *) patterns.root->children, child);
 		}
+		g_slist_free((GSList *) CHILDREN(pattern));
+		CHILDREN(pattern) = NULL;
+		freePattern(pattern);
 	} else {
 		patterns.root->children =
 		  g_slist_append((GSList *) patterns.root->children, pattern);
@@ -2708,7 +2795,7 @@ static void cbStore(void *data)
 	terror(failIfFalse(((file = new File(path)) != NULL)))
 	terror(failIfFalse(((fileOutputStream =
 	  new FileOutputStream(*file)) != NULL)))
-	terror(fileOutputStream->openedOk())
+	terror(failIfFalse(fileOutputStream->openedOk()))
 
 	if ((strrstr(path, EXTENSION)) !=
 	  (path + strlen(path) - (sizeof(EXTENSION) - 1))) {
@@ -3038,19 +3125,22 @@ finish:
 	return;
 }
 
-static void teardown(void)
+static void teardown(KVstSequencerAudioProcessorEditor *editor)
 {
 	MARK();
 
 	destroyDialog();
 
-	application.kVstSequencerAudioProcessorEditor->deleteAllChildren();
+	editor->deleteAllChildren();
+	application.compositeComponent = NULL;
 #ifdef SIGNALLING
 	if (signalling.labels != NULL) {
 		g_slist_free(signalling.labels); signalling.labels = NULL;
 	}
+	signalling.lastLabel = NULL;
 #ifdef SIGNALLING_MUX
 	delete signalling.rebuild.criticalSection;
+	signalling.rebuild.criticalSection = NULL;
 #endif
 #endif
 }
@@ -3064,18 +3154,21 @@ KVstSequencerAudioProcessorEditor::KVstSequencerAudioProcessorEditor(
 	setup(this);
 	enterPattern(((pattern_t *) patterns.root));
 
+	lock(FALSE);
 	initialised = TRUE;
+	unlock();
 }
 
 KVstSequencerAudioProcessorEditor::~KVstSequencerAudioProcessorEditor()
 {
 	MARK();
 
+	lock(FALSE);
 	initialised = FALSE;
+	application.kVstSequencerAudioProcessorEditor = NULL;
+	unlock();
 
-	teardown();
-
-	this->deleteAllChildren();
+	teardown(this);
 
 finish:
 	return;
@@ -3095,8 +3188,11 @@ void KVstSequencerAudioProcessorEditor::resized()
 {
 	MARK();
 
-	layout(application.kVstSequencerAudioProcessorEditor,
-	  application.compositeComponent);
+	if ((application.kVstSequencerAudioProcessorEditor != NULL) &&
+	  (application.compositeComponent != NULL)) {
+		layout(application.kVstSequencerAudioProcessorEditor,
+		  application.compositeComponent);
+	}
 }
 
 static SimpleLabel *getLabel(Component *parent, const char *text)
@@ -3119,8 +3215,17 @@ static void runDialog(DialogComponent *dialogComponent)
 
 	launchOptions.content.setOwned(dialogComponent);
 	layout(dialogComponent, dialogComponent->getCompositeComponent());
-	dialog.window = launchOptions.launchAsync();
-	dialog.dialogComponent = dialogComponent;
+	activeDialogComponent = dialogComponent;
+	if (application.compositeComponent != NULL) {
+		application.compositeComponent->setEnabled(FALSE);
+	}
+	dialogWindow = launchOptions.launchAsync();
+	if (dialogWindow.getComponent() == NULL) {
+		activeDialogComponent = NULL;
+		if (application.compositeComponent != NULL) {
+			application.compositeComponent->setEnabled(TRUE);
+		}
+	}
 }
 
 static void showDialog(CompositeComponent * (*fnGetDialog)

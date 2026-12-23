@@ -370,11 +370,12 @@ static void doSetNoteStep(pattern_t *pattern,
 		if ((noteValue->note == nextNoteValue->note)&&
 		  (noteValue->sharp == nextNoteValue->sharp)&&
 		  (noteValue->octave == nextNoteValue->octave)) {
-			offNoteEvent = (noteEvent_t *) next->onNoteEvent->on.offNoteEvent;
-			next->onNoteEvent->noteEventStep->onNoteEvent = NULL;
-			free(next->onNoteEvent);
+			noteEvent_t *oldNextOn = next->onNoteEvent;
+			offNoteEvent = (noteEvent_t *) oldNextOn->on.offNoteEvent;
+			oldNextOn->noteEventStep->onNoteEvent = NULL;
 			redirect(pattern,
-			  (userStepIdx + 1), next->onNoteEvent, onNoteEvent);
+			  (userStepIdx + 1), oldNextOn, onNoteEvent);
+			free(oldNextOn);
 		}
 	}
 	if (offNoteEvent == NULL) {
@@ -571,6 +572,13 @@ static void cbFreeValue(gpointer data, gpointer user_data)
 	freeValue((pattern_t *) user_data, data);
 }
 
+static void cbFreeVelocity(gpointer data, gpointer user_data)
+{
+	MARK();
+
+	freeControllerValue((controllerValue_t *) data);
+}
+
 static void cbFreePattern(gpointer data, gpointer user_data)
 {
 	MARK();
@@ -595,6 +603,10 @@ void freePattern(pattern_t *pattern)
 	if (!IS_DUMMY(pattern)) {
 		g_slist_foreach(VALUES(pattern), cbFreeValue, pattern);
 		g_slist_free(VALUES(pattern));
+		if (IS_NOTE(pattern)) {
+			g_slist_foreach(VELOCITIES(pattern), cbFreeVelocity, NULL);
+			g_slist_free(VELOCITIES(pattern));
+		}
 		free(EVENTSTEPS(pattern));
 	}
 	free(pattern);
@@ -719,6 +731,15 @@ void adjustSteps(pattern_t *pattern, uint32_t bars,
 finish:
 	if (locked) {
 		unlock();
+	}
+	if ((IS_NOTE(pattern)) && (eventSteps != NULL)) {
+		uint32_t oldEventSteps =
+		  haveBars * haveStepsPerBar * EVENTSTEPS_PER_USERSTEP(TYPE(pattern));
+		noteEventStep_t *oldNotes = (noteEventStep_t *) eventSteps;
+		for (uint32_t i = 0; i < oldEventSteps; i++) {
+			free((noteEvent_t *) oldNotes[i].onNoteEvent);
+			free((noteEvent_t *) oldNotes[i].offNoteEvent);
+		}
 	}
 	free(userSteps);
 	free(eventSteps);
@@ -972,6 +993,7 @@ static char *readStringFromStream(InputStream *inputStream, err_t *e)
 
 	result = _result; _result = NULL;
 finish:
+	free(_result);
 	return result;
 }
 
@@ -1330,7 +1352,7 @@ void setLive(pattern_t *newRoot, err_t *e)
 
 	terror(unsoundAllPatterns(e))
 
-	if ((newRoot == NULL)/*&&(patterns.root != NULL)*/) {
+	if ((!live) && (patterns.root != NULL) && (patterns.root != newRoot)) {
 		freePattern(((pattern_t *) patterns.root));
 	}
 	patterns.root = newRoot;
