@@ -6,13 +6,23 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set(JUCE_PATH "" CACHE PATH "Optional path to a local JUCE checkout (leave empty to use system JUCE)")
+set(JUCE_PATH "" CACHE PATH "Optional path to a local JUCE checkout")
+option(USE_SYSTEM_JUCE "Use system-installed JUCE package instead of fetching upstream JUCE (note: Debian/Ubuntu juce-modules-source links libjpeg.so.8 which breaks Flatpak DAWs)" OFF)
 set(KOHAERENZSTIFTUNG_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../kohaerenzstiftung" CACHE PATH "Path to libkohaerenzstiftung")
 
 if (JUCE_PATH)
     add_subdirectory("${JUCE_PATH}" "${CMAKE_CURRENT_BINARY_DIR}/JUCE")
-else()
+elseif (USE_SYSTEM_JUCE)
     find_package(JUCE CONFIG REQUIRED)
+else()
+    include(FetchContent)
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG        8.0.12
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
 endif()
 
 find_package(PkgConfig REQUIRED)
@@ -44,6 +54,7 @@ target_sources(kVstSequencer
         Source/table.c
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
+        $<$<PLATFORM_ID:Linux>:Source/glibc_compat.c>
 )
 
 target_include_directories(kVstSequencer
@@ -78,3 +89,12 @@ target_link_libraries(kVstSequencer
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
 )
+
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Avoid GLIBC_2.43-only atan2f/sqrtf symbols so the plugin loads in older runtimes (e.g. Flatpak)
+    target_link_options(kVstSequencer_VST3 PRIVATE
+        -Wl,--as-needed
+        -Wl,--wrap=atan2f
+        -Wl,--wrap=sqrtf
+    )
+endif()

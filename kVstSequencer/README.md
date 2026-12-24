@@ -13,16 +13,12 @@ As a Linux user, I soon found myself searching for (Linux-compatible) step seque
 - **Pattern shifting & persistence**: Rotate patterns (and all child patterns proportionally) left or right, export/import pattern trees as `.ksq` files, and automatically save/restore the entire state (including all 12 banks and Live Mode) with your DAW project.
 
 # How to build
-kVstSequencer is built as a **VST3** plugin using [JUCE](https://juce.com/ "JUCE") and CMake (no legacy Steinberg VST2 SDK required).
+kVstSequencer is built as a **VST3** plugin using [JUCE](https://juce.com/ "JUCE") and CMake (no legacy Steinberg VST2 SDK required). By default, CMake automatically fetches upstream JUCE 8.0.12 so that image codecs (`libjpeg`/`libpng`) and the VST3 SDK are built in—ensuring compatibility both with native DAWs and sandboxed Flatpak DAWs (such as the Bitwig Studio Flatpak).
 
 ## Install required packages (Ubuntu / Debian)
-On modern Ubuntu/Debian systems, JUCE and the VST3 SDK headers can be installed directly from the distribution repositories:
-
 ~~~~
-sudo apt-get install git cmake build-essential pkg-config libglib2.0-dev juce-modules-source libvst3sdk-dev libxcursor-dev libxcomposite-dev
+sudo apt-get install git cmake build-essential pkg-config libasound2-dev libfreetype-dev libfontconfig-dev libgl-dev libgtk-3-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libglib2.0-dev
 ~~~~
-
-*(If your distribution does not ship `juce-modules-source`, install the development libraries instead—`libasound2-dev libfreetype-dev libfontconfig-dev libgl-dev libgtk-3-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libglib2.0-dev`—clone JUCE via `git clone https://github.com/juce-framework/JUCE.git`, and pass `-DJUCE_PATH=/path/to/JUCE` to `cmake` below.)*
 
 ## Check out libkohaerenzstiftung and kVstSequencer itself
 kVstSequencer also relies on `libkohaerenzstiftung`, my tiny utility library with defines and functions I commonly use across my different projects. You can either clone the whole C repository or sparse-check out just `kVstSequencer` and `libkohaerenzstiftung`:
@@ -48,7 +44,8 @@ cmake --build build -j$(nproc)
 ~~~~
 
 Optional CMake variables:
-- `-DJUCE_PATH=/path/to/JUCE`: Use a local JUCE checkout instead of the system `juce-modules-source` package.
+- `-DJUCE_PATH=/path/to/JUCE`: Use an existing local JUCE checkout instead of fetching JUCE automatically.
+- `-DUSE_SYSTEM_JUCE=ON`: Use the system `juce-modules-source` + `libvst3sdk-dev` packages instead of upstream JUCE *(note: Debian/Ubuntu's `juce-modules-source` dynamically links `libjpeg.so.8`, which is missing inside Flatpak DAWs)*.
 - `-DKOHAERENZSTIFTUNG_PATH=/path/to/kohaerenzstiftung`: Override the `libkohaerenzstiftung` path (defaults to `../kohaerenzstiftung`).
 
 The built VST3 bundle will be created at:
@@ -57,7 +54,18 @@ The built VST3 bundle will be created at:
 build/kVstSequencer_artefacts/Release/VST3/kVstSequencer.vst3
 ~~~~
 
-Copy `kVstSequencer.vst3` into `~/.vst3/` (or add the `build/kVstSequencer_artefacts/Release/VST3` folder as a plug-in location in your DAW).
+Copy `kVstSequencer.vst3` into `~/.vst3/` (or your DAW's VST3 folder, e.g. `~/bitwig-plugins/vst3/`). Make sure to add the **parent directory** containing `kVstSequencer.vst3` as a plug-in location in your DAW—not the `kVstSequencer.vst3` bundle folder itself.
+
+## Troubleshooting (Linux / Bitwig / Flatpak)
+- **Plugin not appearing after a rebuild**: If a previous scan failed, Bitwig caches the failure and skips the plugin on normal rescans. Either go to **Settings → Plug-ins → Show plug-in errors** and click **Re-scan** for `kVstSequencer.vst3`, or close Bitwig, delete the cached metadata, and restart:
+  ~~~~
+  rm ~/.BitwigStudio/cache/vst3-metadata-* ~/.BitwigStudio/cache/vst-metadata-*
+  ~~~~
+- **Flatpak compatibility**: On Linux, the default CMake build uses upstream JUCE (bundling `libjpeg`/`libpng` statically rather than linking distro `libjpeg.so.8`) and wraps `atan2f`/`sqrtf` via `Source/glibc_compat.c` so the binary avoids `GLIBC_2.43`-only math symbols and loads cleanly inside Flatpak sandboxes (such as the Bitwig Studio Flatpak).
+- **Bitwig not auto-detecting plugin changes (`Could not create inotify watcher`)**: If your Linux system hits the default `inotify` instance limit (`128`), raise it temporarily or via `/etc/sysctl.d/`:
+  ~~~~
+  sudo sysctl -w fs.inotify.max_user_instances=1024
+  ~~~~
 
 # How to use
 ## Creating a TB 303 style baseline
