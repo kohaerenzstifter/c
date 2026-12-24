@@ -10,6 +10,7 @@ on:
       - 'kVstSequencer/**'
       - '.github/workflows/kvstsequencer-build.yml'
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   build-linux:

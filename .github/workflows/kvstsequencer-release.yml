@@ -1,0 +1,50 @@
+name: Release kVstSequencer
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - 'kVstSequencer-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build all platforms
+    uses: ./.github/workflows/kvstsequencer-build.yml
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Package release archives
+        run: |
+          mkdir -p release
+          for dir in artifacts/*; do
+            name="$(basename "$dir")"
+            (cd "$dir" && zip -r "../../release/${name}.zip" .)
+          done
+          ls -lh release/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/*.zip --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release/*.zip \
+              --repo "${{ github.repository }}" \
+              --title "kVstSequencer $TAG" \
+              --generate-notes
+          fi
