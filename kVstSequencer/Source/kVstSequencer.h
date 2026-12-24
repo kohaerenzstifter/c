@@ -4,7 +4,7 @@
 #define _KVSTSEQUENCER_H
 
 #include <stdlib.h>
-#include <kohaerenzstiftung.h>
+#include "kVstCompat.h"
 
 #if 0
 #define MARK() \
@@ -29,14 +29,6 @@ extern "C" {
 #define CROTCHETS_PER_BAR 4
 #define TICKS_PER_CROTCHET 24
 #define TICKS_PER_BAR (TICKS_PER_CROTCHET * CROTCHETS_PER_BAR)
-
-typedef struct {
-	void *pointer;
-	int8_t number;
-	gboolean boolean;
-} null_t;
-
-typedef ssize_t (*nullFunc_t)(void);
 
 #define MIDI_PITCH_RAW(n) \
   (notes[(n)->noteValue->note].midiValue + \
@@ -96,37 +88,37 @@ typedef patternType_t versionType_t;
 #define NR_BANKS 12
 
 typedef struct {
-	volatile char *name;
-	volatile uint8_t note;
-	volatile gboolean sharp;
-	volatile int8_t octave;
+	char *name;
+	uint8_t note;
+	gboolean sharp;
+	int8_t octave;
 } noteValue_t;
 
-typedef struct { \
-	volatile char *name;
-	volatile uint8_t value;
+typedef struct {
+	char *name;
+	uint8_t value;
 } controllerValue_t;
 
 typedef struct noteEvent noteEvent_t;
 
 typedef struct {
-	volatile noteEvent_t *onNoteEvent;
-	volatile noteEvent_t *offNoteEvent;
+	noteEvent_t *onNoteEvent;
+	noteEvent_t *offNoteEvent;
 } noteEventStep_t;
 
 typedef struct pattern pattern_t;
 
 struct noteEvent {
-	volatile noteEventStep_t *noteEventStep;
-	volatile noteValue_t *noteValue;
-	volatile pattern_t *pattern;
+	noteEventStep_t *noteEventStep;
+	noteValue_t *noteValue;
+	pattern_t *pattern;
 	union {
 		struct {
 			uint8_t velocity;
-			volatile noteEvent_t *offNoteEvent;
+			noteEvent_t *offNoteEvent;
 		} on;
 		struct {
-			volatile GSList *noteOffLink;
+			GSList *noteOffLink;
 		} off;
 	};
 };
@@ -141,7 +133,7 @@ typedef struct {
 } noteUserStep_t;
 
 typedef struct {
-	volatile controllerValue_t *controllerValue;
+	controllerValue_t *controllerValue;
 } controllerEventStep_t;
 
 typedef struct {
@@ -158,12 +150,12 @@ struct pattern {
 	patternType_t patternType;
 	char *name;
 	struct pattern *parent;
-	volatile GSList *children;
-	volatile uint32_t bars;
-	volatile uint32_t stepsPerBar;
-	volatile gboolean shufflingWithParent;
-	volatile uint8_t shuffle;
-	volatile union {
+	GSList *children;
+	uint32_t bars;
+	uint32_t stepsPerBar;
+	gboolean shufflingWithParent;
+	uint8_t shuffle;
+	union {
 		struct {
 			struct {
 				dummyUserStep_t *user;
@@ -205,10 +197,9 @@ typedef struct {
 	};
 } shuffled_t;
 
-#define SEGFAULT_POINTER (((null_t *) NULL)->pointer)
-#define SEGFAULT_NUMBER (((null_t *) NULL)->number)
-#define SEGFAULT_BOOLEAN (((null_t *) NULL)->boolean)
-#define SEGFAULT_FUNCTION (((nullFunc_t) NULL)())
+#define SEGFAULT_POINTER (kVstAbortPointer())
+#define SEGFAULT_NUMBER (kVstAbortNumber())
+#define SEGFAULT_BOOLEAN (kVstAbortBoolean())
 
 #define PARENT(p) ((p)->parent)
 #define TYPE(p) ((p)->patternType)
@@ -375,25 +366,8 @@ VARIABLE ( \
   127 \
 )
 
-VARIABLE( \
-  volatile gboolean, \
-  goingDown, \
-  FALSE \
-)
-
-VARIABLE( \
-   noteEvent_t, \
-  *pendingOff, \
-  NULL \
-)
-
-typedef struct kVstThreads {
-	pthread_t input;
-	pthread_t output;
-} kVstThreads_t;
-
 typedef struct kVstPatterns {
-	volatile pattern_t *root;
+	pattern_t *root;
 } kVstPatterns_t;
 
 typedef struct kVstNote {
@@ -403,32 +377,23 @@ typedef struct kVstNote {
 } kVstNote_t;
 
 typedef struct kVstListHolder {
-	volatile GSList *value;
+	GSList *value;
 } kVstListHolder_t;
 
 VARIABLE( \
-  kVstThreads_t, \
-  threads, \
-  { \
-  } \
-)
-
-VARIABLE( \
   kVstPatterns_t, \
-  patterns,
-  { \
-    .root = NULL \
-  } \
+  patterns, \
+  { NULL } \
 )
 
 VARIABLE ( \
-  volatile pattern_t *, \
+  pattern_t *, \
   banks[NR_BANKS], \
-  { NULL }
+  { NULL } \
 )
 
 VARIABLE ( \
-  volatile GSList *, \
+  GSList *, \
   midiMessages, \
   NULL \
 )
@@ -449,24 +414,14 @@ VARIABLE( \
 
 VARIABLE( \
   kVstListHolder_t, \
-  notesOff,
-  { \
-    .value = NULL COMMA \
-  } \
+  notesOff, \
+  { NULL } \
 )
 
 VARIABLE( \
   kVstListHolder_t, \
-  shuffledEvents,
-  { \
-    .value = NULL COMMA \
-  } \
-)
-
-VARIABLE ( \
-  long, \
-  subtractSeconds, \
-  0
+  shuffledEvents, \
+  { NULL } \
 )
 
 void freeControllerValue(controllerValue_t *controllerValue);
@@ -495,8 +450,6 @@ void freeValue(pattern_t *pattern, void *value);
 gboolean anyChildStepSet(pattern_t *pattern, uint32_t idx);
 void unsoundPattern(pattern_t *pattern, err_t *e);
 void unsoundAllPatterns(err_t *e);
-void *output(void *param);
-void *input(void *param);
 void allNotesOff(err_t *e);
 void randomise(pattern_t *pattern, uint32_t bar, uint8_t probability);
 gboolean getLocked(gboolean *unlockable,
@@ -518,7 +471,7 @@ void unlock(void);
 uint8_t getShuffle(pattern_t *pattern);
 
 #ifdef __cplusplus
-};
+}
 #endif
 
 #endif

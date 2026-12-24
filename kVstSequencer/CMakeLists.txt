@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.15)
 
+if (APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment version")
+endif()
+
 project(kVstSequencer VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -8,7 +12,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(JUCE_PATH "" CACHE PATH "Optional path to a local JUCE checkout")
 option(USE_SYSTEM_JUCE "Use system-installed JUCE package instead of fetching upstream JUCE (note: Debian/Ubuntu juce-modules-source links libjpeg.so.8 which breaks Flatpak DAWs)" OFF)
-set(KOHAERENZSTIFTUNG_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../kohaerenzstiftung" CACHE PATH "Path to libkohaerenzstiftung")
+option(KVST_COPY_PLUGIN_AFTER_BUILD "Copy built plugin to the user plug-in folder after build" OFF)
+
+if (APPLE)
+    set(KVST_DEFAULT_FORMATS VST3 AU)
+else()
+    set(KVST_DEFAULT_FORMATS VST3)
+endif()
+set(KVST_FORMATS "${KVST_DEFAULT_FORMATS}" CACHE STRING "Plugin formats to build (e.g. VST3, AU)")
 
 if (JUCE_PATH)
     add_subdirectory("${JUCE_PATH}" "${CMAKE_CURRENT_BINARY_DIR}/JUCE")
@@ -25,16 +36,13 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
-
 juce_add_plugin(kVstSequencer
     VERSION 1.0.0
     COMPANY_NAME "kohaerenzstiftung"
     BUNDLE_ID "org.kohaerenzstiftung.kVstSequencer"
     PLUGIN_MANUFACTURER_CODE Manu
     PLUGIN_CODE Hwvk
-    FORMATS VST3
+    FORMATS ${KVST_FORMATS}
     PRODUCT_NAME "kVstSequencer"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
@@ -42,14 +50,14 @@ juce_add_plugin(kVstSequencer
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     VST3_CATEGORIES Fx Tools
-    COPY_PLUGIN_AFTER_BUILD FALSE
+    COPY_PLUGIN_AFTER_BUILD ${KVST_COPY_PLUGIN_AFTER_BUILD}
 )
 
 juce_generate_juce_header(kVstSequencer)
 
 target_sources(kVstSequencer
     PRIVATE
-        "${KOHAERENZSTIFTUNG_PATH}/kohaerenzstiftung.c"
+        Source/kVstCompat.c
         Source/kVstSequencer.cpp
         Source/table.c
         Source/PluginProcessor.cpp
@@ -58,7 +66,6 @@ target_sources(kVstSequencer
 
 target_include_directories(kVstSequencer
     PRIVATE
-        "${KOHAERENZSTIFTUNG_PATH}"
         Source
 )
 
@@ -66,14 +73,22 @@ target_compile_definitions(kVstSequencer
     PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_MODAL_LOOPS_PERMITTED=1
+        JUCE_MODAL_LOOPS_PERMITTED=0
         JUCE_VST3_CAN_REPLACE_VST2=1
         JUCE_IGNORE_VST3_MISMATCHED_PARAMETER_ID_WARNING=1
+    PRIVATE
+        $<$<BOOL:${WIN32}>:NOMINMAX>
+        $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN>
+        $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>
+        $<$<BOOL:${WIN32}>:_CRT_NONSTDC_NO_DEPRECATE>
 )
+
+if (MSVC)
+    target_compile_options(kVstSequencer PRIVATE /utf-8)
+endif()
 
 target_link_libraries(kVstSequencer
     PRIVATE
-        PkgConfig::GLIB
         juce::juce_audio_basics
         juce::juce_audio_devices
         juce::juce_audio_formats
@@ -89,7 +104,7 @@ target_link_libraries(kVstSequencer
         juce::juce_recommended_lto_flags
 )
 
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET kVstSequencer_VST3)
     # Avoid GLIBC_2.43-only atan2f/sqrtf symbols so the plugin loads in older runtimes (e.g. Flatpak).
     # Link glibc_compat.c directly into the VST3 target without LTO so GNU ld resolves --wrap symbols reliably.
     set_source_files_properties(Source/glibc_compat.c PROPERTIES COMPILE_OPTIONS "-fno-lto")

@@ -10,9 +10,9 @@
   ==============================================================================
 */
 
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
+#include <cctype>
+#include <cmath>
+#include <memory>
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
@@ -22,12 +22,12 @@
 #define EXTENSION ".ksq"
 #define FILE_PATTERN "*" EXTENSION
 
-static Rectangle<int> getSubRectangle(gboolean vertical,
-  Rectangle<int> *rectangle, uint32_t fraction)
+static juce::Rectangle<int> getSubRectangle(gboolean vertical,
+  juce::Rectangle<int> *rectangle, uint32_t fraction)
 {
 	MARK();
 
-	Rectangle<int> result;
+	juce::Rectangle<int> result;
 
 	if (vertical) {
 		result = rectangle->removeFromTop(rectangle->getHeight() / fraction);
@@ -51,8 +51,8 @@ static struct {
 	KVstSequencerAudioProcessorEditor *kVstSequencerAudioProcessorEditor;
 	CompositeComponent *compositeComponent;
 } application = {
-	.kVstSequencerAudioProcessorEditor = NULL,
-	.compositeComponent = NULL
+	NULL,
+	NULL
 };
 
 CompositeComponent::CompositeComponent(Component *parent, gboolean vertical) :
@@ -80,10 +80,10 @@ void CompositeComponent::resized()
 
 	const Array<Component *> &children = this->getChildren();
 	uint32_t fraction = children.size();
-	Rectangle<int> rectangle = getLocalBounds();
+	juce::Rectangle<int> rectangle = getLocalBounds();
 
 	for (auto* child : children) {
-		Rectangle<int> subRectangle =
+		juce::Rectangle<int> subRectangle =
 		  getSubRectangle(this->vertical, &rectangle, fraction--);
 		child->setBounds(subRectangle);
 	}
@@ -93,8 +93,8 @@ static struct {
 	pattern_t *pattern;
 	uint32_t bar;
 } current = {
-	.pattern = NULL,
-	.bar = 0
+	NULL,
+	0
 };
 
 class StepsViewport : public Viewport
@@ -205,7 +205,7 @@ private:
 #define SIGNALLING_MUX
 
 #ifdef SIGNALLING
-static volatile struct {
+static struct {
 	pattern_t *pattern;
 	uint32_t bar;
 	GSList *labels;
@@ -217,22 +217,24 @@ static volatile struct {
 #ifdef SIGNALLING_MUX
 	struct {
 		CriticalSection *criticalSection;
-		gboolean value;
+		volatile gboolean value;
 	} rebuild;
 #endif
 } signalling = {
-	.pattern = NULL,
-	.bar = 0,
-	.labels = NULL,
-	.userStepsPerBar = 0,
-	.bars = 0,
-	.generation = 0,
-	.lastGeneration = 0,
-	.lastLabel = NULL,
-	.rebuild = {
-		.criticalSection = NULL,
-		.value = FALSE
+	NULL,
+	0,
+	NULL,
+	0,
+	0,
+	0,
+	0,
+	NULL,
+#ifdef SIGNALLING_MUX
+	{
+		NULL,
+		FALSE
 	}
+#endif
 };
 
 
@@ -599,10 +601,10 @@ finish:
 		this->setEnabled(this->enabled);
 	}
 
-	virtual void labelTextChanged(Label *label) {
+	virtual void labelTextChanged(Label *label) override {
 		MARK();
 
-		char *copy = strdup(((char *) label->getText(FALSE).toRawUTF8()));
+		char *copy = kstrdup(label->getText(FALSE).toRawUTF8());
 		gchar *string = g_strstrip(((gchar *) copy));
 		uint32_t i = 0;
 		int32_t number = 0;
@@ -626,7 +628,7 @@ finish:
 
 			zeroLength = FALSE;
 
-			if (!isdigit(string[i])) {
+			if (!isdigit((unsigned char) string[i])) {
 				valid = FALSE;
 			}
 
@@ -660,11 +662,11 @@ finish:
 		free(copy);
 	}
 
-	virtual void editorShown(Label *label, TextEditor &textEditor) {
+	virtual void editorShown(Label *label, TextEditor &textEditor) override {
 		MARK();
 	}
 
-	virtual void editorHidden(Label *label, TextEditor &textEditor) {
+	virtual void editorHidden(Label *label, TextEditor &textEditor) override {
 		MARK();
 	}
 	valueChangedListener_t getValueChangedListener(void) {
@@ -711,7 +713,15 @@ static struct {
 	SpinButton *channelSpinButton;
 	SpinButton *controllerSpinButton;
 } createPattern = {
-	.nextPattern = 0
+	0,
+	NULL,
+	patternTypeDummy,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL
 };
 
 static void cbDecrement(void *data)
@@ -796,7 +806,7 @@ static void layout(Component *parent, Component *laymeOut)
 {
 	MARK();
 
-	Rectangle<int> rectangle = parent->getLocalBounds();
+	juce::Rectangle<int> rectangle = parent->getLocalBounds();
 
 	laymeOut->setSize(rectangle.getWidth(), rectangle.getHeight());
 }
@@ -875,7 +885,7 @@ static pattern_t *creatPattern(pattern_t *parent, const char *name,
 	pattern_t *result = allocatePattern(parent);
 
 	PARENT(result) = parent;
-	NAME(result) = strdup(name);
+	NAME(result) = kstrdup(name);
 	NR_BARS(result) = NR_BARS(parent);
 	NR_USERSTEPS_PER_BAR(result) = NR_USERSTEPS_PER_BAR(parent);
 	TYPE(result) = patternType;
@@ -1031,7 +1041,7 @@ static void cbSetupNoteValue(void *data)
 		name = namebuffer;
 	}
 
-	noteValue->name = strdup(name);
+	noteValue->name = kstrdup(name);
 	noteValue->note = note;
 	noteValue->sharp = sharp;
 	noteValue->octave = octave;
@@ -1126,7 +1136,7 @@ static void cbSetupControllerValue(void *data)
 	}
 
 	controllerValue->value = intValue;
-	controllerValue->name = strdup(name);
+	controllerValue->name = kstrdup(name);
 
 	if (appendMe != NULL) {
 		if (IS_NOTE(current.pattern)) {
@@ -1950,7 +1960,7 @@ static void renderSteps(pattern_t *pattern, uint32_t bar,
 	if (NR_USERSTEPS_PER_BAR(pattern) <= 4) {
 		shadesSize = 1;
 	} else {
-		shadesSize = ((uint32_t) sqrt(NR_USERSTEPS_PER_BAR(pattern))) - 1;
+		shadesSize = ((uint32_t) std::sqrt((double) NR_USERSTEPS_PER_BAR(pattern))) - 1;
 		if (shadesSize < 2) {
 			shadesSize = 2;
 		}
@@ -2676,151 +2686,126 @@ finish:
 	return;
 }
 
-static char *getPath(gboolean load, err_t *e)
-{
-	MARK();
-
-	const char *string = NULL;
-	char *result = NULL;
-	bool success = FALSE;
-	String pathString;
-
-	FileChooser fileChooser("Select path ...",
-	  File::getSpecialLocation (File::userHomeDirectory),
-	  FILE_PATTERN);
-
-	if (load) {
-		success = fileChooser.browseForFileToOpen();
-	} else {
-		success = fileChooser.browseForFileToSave(TRUE);
-	}
-	terror(failIfFalse(success))
-
-	pathString = fileChooser.getResult().getFullPathName();
-	string = pathString.toRawUTF8();
-	if (g_str_has_suffix(string, EXTENSION)) {
-		result = strdup(string);
-	} else {
-		result = g_strconcat(string, EXTENSION, NULL);
-	}
-
-finish:
-	return result;
-}
+static std::unique_ptr<FileChooser> activeFileChooser;
 
 static void cbLoad(void *data)
 {
 	MARK();
 
-	err_t error;
-	err_t *e = &error;
-	char *path = NULL;
-	gboolean locked = FALSE;
-	pattern_t *pattern = NULL;
-	File *file = NULL;
-	FileInputStream *fileInputStream = NULL;
+	ignoreUnused(data);
 
-	initErr(e);
+	activeFileChooser = std::make_unique<FileChooser>("Select path ...",
+	  File::getSpecialLocation(File::userHomeDirectory),
+	  FILE_PATTERN);
 
-	terror(path = getPath(TRUE, e))
+	activeFileChooser->launchAsync(
+	  FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+	  [](const FileChooser& chooser) {
+		err_t error;
+		err_t *e = &error;
+		gboolean locked = FALSE;
+		pattern_t *pattern = NULL;
+		std::unique_ptr<FileInputStream> fileInputStream;
+		File file = chooser.getResult();
 
-	terror(failIfFalse(((file = new File(path)) != NULL)))
-	terror(failIfFalse(((fileInputStream =
-	  new FileInputStream(*file)) != NULL)))
-	terror(failIfFalse(fileInputStream->openedOk()))
-	terror(loadStorePattern(&pattern, fileInputStream, TRUE,
-	  (pattern_t *) patterns.root, e))
-	lock(TRUE);
-	locked = TRUE;
-	if ((IS_DUMMY(pattern))&&(NR_USERSTEPS(pattern) == 1)&&
-	  IS_SET(USERSTEP_AT(pattern, 0), TYPE(pattern))) {
-		for (GSList *cur = ((GSList *) CHILDREN(pattern)); cur != NULL;
-		  cur = g_slist_next(cur)) {
-			pattern_t *child = (pattern_t *) cur->data;
+		initErr(e);
 
-			PARENT(child) = (pattern_t *) patterns.root;
-			patterns.root->children =
-			  g_slist_append((GSList *) patterns.root->children, child);
+		if ((!initialised) || (file == File())) {
+			return;
 		}
-		g_slist_free((GSList *) CHILDREN(pattern));
-		CHILDREN(pattern) = NULL;
-		freePattern(pattern);
-	} else {
-		patterns.root->children =
-		  g_slist_append((GSList *) patterns.root->children, pattern);
-	}
-	pattern = NULL;
 
-	unlock();
-	locked = FALSE;
+		if (!file.hasFileExtension(EXTENSION)) {
+			file = File(file.getFullPathName() + EXTENSION);
+		}
 
-	render();
+		fileInputStream = std::make_unique<FileInputStream>(file);
+		terror(failIfFalse(fileInputStream->openedOk()))
+		terror(loadStorePattern(&pattern, fileInputStream.get(), TRUE,
+		  (pattern_t *) patterns.root, e))
+		lock(TRUE);
+		locked = TRUE;
+		if ((IS_DUMMY(pattern))&&(NR_USERSTEPS(pattern) == 1)&&
+		  IS_SET(USERSTEP_AT(pattern, 0), TYPE(pattern))) {
+			for (GSList *cur = ((GSList *) CHILDREN(pattern)); cur != NULL;
+			  cur = g_slist_next(cur)) {
+				pattern_t *child = (pattern_t *) cur->data;
 
-finish:
-	if (locked) {
+				PARENT(child) = (pattern_t *) patterns.root;
+				patterns.root->children =
+				  g_slist_append((GSList *) patterns.root->children, child);
+			}
+			g_slist_free((GSList *) CHILDREN(pattern));
+			CHILDREN(pattern) = NULL;
+			freePattern(pattern);
+		} else {
+			patterns.root->children =
+			  g_slist_append((GSList *) patterns.root->children, pattern);
+		}
+		pattern = NULL;
+
 		unlock();
-	}
-	if (pattern != NULL) {
-		freePattern(pattern);
-	}
-	if (fileInputStream != NULL) {
-		delete fileInputStream;
-	}
-	if (file != NULL) {
-		delete file;
-	}
-	free(path);
-	if (hasFailed(e)) {
-		NativeMessageBox::showMessageBox(AlertWindow::WarningIcon,
-		  "Error", err2string(e),
-		  application.kVstSequencerAudioProcessorEditor);
-	}
+		locked = FALSE;
+
+		render();
+
+	finish:
+		if (locked) {
+			unlock();
+		}
+		if (pattern != NULL) {
+			freePattern(pattern);
+		}
+		if (hasFailed(e)) {
+			AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,
+			  "Error", err2string(e));
+		}
+	});
 }
 
 static void cbStore(void *data)
 {
 	MARK();
 
-	char *path = NULL;
-	char *tmp = NULL;
-	File *file = NULL;
-	FileOutputStream *fileOutputStream = NULL;
-	err_t error;
-	err_t *e = &error;
+	ignoreUnused(data);
 
-	initErr(e);
+	activeFileChooser = std::make_unique<FileChooser>("Select path ...",
+	  File::getSpecialLocation(File::userHomeDirectory),
+	  FILE_PATTERN);
 
-	terror(path = getPath(FALSE, e))
+	activeFileChooser->launchAsync(
+	  FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles
+	    | FileBrowserComponent::warnAboutOverwriting,
+	  [](const FileChooser& chooser) {
+		std::unique_ptr<FileOutputStream> fileOutputStream;
+		err_t error;
+		err_t *e = &error;
+		File file = chooser.getResult();
 
-	terror(failIfFalse(((file = new File(path)) != NULL)))
-	terror(failIfFalse(((fileOutputStream =
-	  new FileOutputStream(*file)) != NULL)))
-	terror(failIfFalse(fileOutputStream->openedOk()))
+		initErr(e);
 
-	if ((strrstr(path, EXTENSION)) !=
-	  (path + strlen(path) - (sizeof(EXTENSION) - 1))) {
-		tmp = path;
-		path = g_strconcat(path, EXTENSION, NULL);
-		free(tmp);
-	}
+		if ((!initialised) || (file == File())) {
+			return;
+		}
 
-	terror(loadStorePattern(&current.pattern, fileOutputStream,
-	  FALSE, (pattern_t *) patterns.root, e))
-	fileOutputStream->flush();
+		if (!file.hasFileExtension(EXTENSION)) {
+			file = File(file.getFullPathName() + EXTENSION);
+		}
 
-finish:
-	if (fileOutputStream != NULL) {
-		delete fileOutputStream;
-	}
-	if (file != NULL) {
-		delete file;
-	}
-	free(path);
-	if (hasFailed(e)) {
-		NativeMessageBox::showMessageBox(AlertWindow::WarningIcon, 
-		  "Error", err2string(e), 
-		  application.kVstSequencerAudioProcessorEditor);
-	}
+		fileOutputStream = std::make_unique<FileOutputStream>(file);
+		terror(failIfFalse(fileOutputStream->openedOk()))
+		terror(failIfFalse(fileOutputStream->setPosition(0)))
+		terror(failIfFalse(fileOutputStream->truncate().wasOk()))
+
+		terror(loadStorePattern(&current.pattern, fileOutputStream.get(),
+		  FALSE, (pattern_t *) patterns.root, e))
+		fileOutputStream->flush();
+
+	finish:
+		if (hasFailed(e)) {
+			AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,
+			  "Error", err2string(e));
+		}
+	});
 }
 
 static void cbBars(void *data)
@@ -3129,6 +3114,7 @@ static void teardown(KVstSequencerAudioProcessorEditor *editor)
 {
 	MARK();
 
+	activeFileChooser.reset();
 	destroyDialog();
 
 	editor->deleteAllChildren();
@@ -3213,6 +3199,7 @@ static void runDialog(DialogComponent *dialogComponent)
 
 	destroyDialog();
 
+	launchOptions.dialogTitle = "kVstSequencer";
 	launchOptions.content.setOwned(dialogComponent);
 	layout(dialogComponent, dialogComponent->getCompositeComponent());
 	activeDialogComponent = dialogComponent;

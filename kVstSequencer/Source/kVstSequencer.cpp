@@ -714,11 +714,11 @@ void adjustSteps(pattern_t *pattern, uint32_t bars,
 			gboolean last;
 
 			if (targetStepIdx < 0) {
-				targetStepIdx = nrSteps + targetStepIdx;
-			} else if (targetStepIdx > lastStepIdx) {
-				targetStepIdx = (targetStepIdx - nrSteps);
+				targetStepIdx = (int32_t) nrSteps + targetStepIdx;
+			} else if (targetStepIdx > (int32_t) lastStepIdx) {
+				targetStepIdx = (targetStepIdx - (int32_t) nrSteps);
 			}
-			last = (targetStepIdx == lastStepIdx);
+			last = (targetStepIdx == (int32_t) lastStepIdx);
 
 			sourceStepIdx *= stepMultiplier;
 			sourceStepIdx += (sourceBarIdx * haveStepsPerBar);
@@ -968,7 +968,7 @@ static void readWriteStream(void *data, uint32_t length, void *stream,
 
 	if (reading) {
 		InputStream *inputStream = (InputStream *) stream;
-		terror(failIfFalse(inputStream->read(data, (int) length) == length))
+		terror(failIfFalse(inputStream->read(data, (int) length) == (int) length))
 	} else {
 		OutputStream *outputStream = (OutputStream *) stream;
 		terror(failIfFalse(outputStream->write(data, length)))
@@ -982,13 +982,15 @@ static char *readStringFromStream(InputStream *inputStream, err_t *e)
 {
 	MARK();
 
-	size_t length = 0;
+	uint64_t length = 0;
 	char *result = NULL;
 	char *_result = NULL;
 
-	terror(readWriteStream(&length, sizeof(length), inputStream, TRUE, e))
-	_result = (char *) calloc(1, (length + 1));
-	terror(readWriteStream(_result, length, inputStream, TRUE, e))
+	terror(readWriteStream(&length, (uint32_t) sizeof(length), inputStream, TRUE, e))
+	terror(failIfFalse(length <= (16u * 1024u * 1024u)))
+	_result = (char *) calloc(1, (size_t) (length + 1));
+	terror(failIfFalse(_result != NULL))
+	terror(readWriteStream(_result, (uint32_t) length, inputStream, TRUE, e))
 	_result[length] = '\0';
 
 	result = _result; _result = NULL;
@@ -1002,11 +1004,11 @@ static void writeStringToStream(char *string,
 {
 	MARK();
 
-	size_t length = strlen(string);
+	uint64_t length = (uint64_t) strlen(string);
 
-	terror(readWriteStream(&length, sizeof(length),
+	terror(readWriteStream(&length, (uint32_t) sizeof(length),
 	  outputStream, FALSE, e))
-	terror(readWriteStream(string, length, outputStream, FALSE, e))
+	terror(readWriteStream(string, (uint32_t) length, outputStream, FALSE, e))
 
 finish:
 	return;

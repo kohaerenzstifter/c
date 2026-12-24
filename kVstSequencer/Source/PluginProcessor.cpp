@@ -14,10 +14,9 @@
 #include "PluginEditor.h"
 #include "kVstSequencer.h"
 
+#include <stdexcept>
+
 #define MILLION (1000000)
-#define FACTOR ((MICROTICKS_PER_BAR < MILLION) ? \
-  ((uint64_t ) (((double) MICROTICKS_PER_BAR) / ((double) MILLION))) : \
-  ((uint64_t ) (((double) MILLION) / ((double) MICROTICKS_PER_BAR))))
 
 
 static CriticalSection *criticalSection = NULL;
@@ -165,9 +164,6 @@ static void doPerformControllerEventStep(pattern_t *pattern,
 	midiBuffer.addEvent(MidiMessage::controllerEvent(channel,
 	  pattern->controller.parameter,
 	  controllerEventStep->controllerValue->value), (*position)++);
-
-finish:
-	return;
 }
 
 static shuffled_t* getShuffledController(pattern_t *pattern,
@@ -246,7 +242,6 @@ static void performStep(pattern_t *pattern, uint64_t eventStep,
 	GSList *cur = NULL;
 	uint32_t userStepsPerBar = 0;
 	uint32_t eventStepsPerBar = 0;
-	int32_t eventStepInBeat = -1;
 	double ppqPosition = -1;
 	uint32_t shufflePercentage = 0;
 
@@ -283,7 +278,7 @@ static void performStep(pattern_t *pattern, uint64_t eventStep,
 
 		uint32_t eventStepsPerBeat = (eventStepsPerBar >> 2);
 		uint32_t eventStepsPerQuaver = (eventStepsPerBeat >> 1);
-		int32_t eventStepInBeat = (eventStep % eventStepsPerBeat);
+		uint32_t eventStepInBeat = (uint32_t) (eventStep % eventStepsPerBeat);
 
 		gboolean shuffle = (eventStepInBeat >= (eventStepsPerBeat >> 1));
 
@@ -297,7 +292,7 @@ static void performStep(pattern_t *pattern, uint64_t eventStep,
 			
 			double quaverDelay = ((double) UNSHUFFLED_QUAVER_DURATION) - quaverDuration;
 
-			ppqPosition += + quaverDelay + offsetFromQuaverStart;
+			ppqPosition += quaverDelay + offsetFromQuaverStart;
 		}
 	}
 
@@ -319,9 +314,9 @@ static void addNote(int32_t number)
 {
 	MARK();
 
-	gboolean ignore = (nextPressedIdx >= ARRAY_SIZE(pressed));
+	gboolean ignore = (nextPressedIdx >= (int32_t) ARRAY_SIZE(pressed));
 
-	for (unsigned int i = 0; ((!ignore) && (i < nextPressedIdx)); i++) {
+	for (int32_t i = 0; ((!ignore) && (i < nextPressedIdx)); i++) {
 		if (pressed[i] == number) {
 			ignore = TRUE;
 			break;
@@ -342,7 +337,7 @@ static void removeNote(int32_t number)
 {
 	MARK();
 
-	unsigned int i = 0;
+	int32_t i = 0;
 	int32_t atIndex = -1;
 
 	for (i = 0; i < nextPressedIdx; i++) {
@@ -370,11 +365,10 @@ static gboolean setRoot(MidiBuffer& midiBuffer)
 {
 	MARK();
 
-	MidiMessage msg;
-	int32_t ignore = 0;
 	pattern_t *root = ((pattern_t *) patterns.root);
 
-	for (MidiBuffer::Iterator it(midiBuffer); it.getNextEvent(msg, ignore);) {
+	for (const auto metadata : midiBuffer) {
+		const auto msg = metadata.getMessage();
 		if (msg.isNoteOn()) {
 			addNote(msg.getNoteNumber());
 			velocity = msg.getVelocity();
@@ -410,8 +404,14 @@ static void performShuffled(double ppqPosition, MidiBuffer& midiBuffer, int32_t 
 	}
 }
 
+typedef struct {
+	gboolean isPlaying;
+	double ppqPosition;
+	int32_t timeSigNumerator;
+} playbackPosition_t;
+
 static void process(
-  AudioPlayHead::CurrentPositionInfo *currentPositionInfo,
+  const playbackPosition_t *currentPositionInfo,
   MidiBuffer& midiBuffer,
   err_t *e)
 {
@@ -525,7 +525,7 @@ static void setupPatterns(err_t *e)
 	terror(failIfFalse(((patterns.root = allocatePattern(NULL)) != NULL)))
 
 	TYPE(patterns.root) = patternTypeDummy;
-	NAME(patterns.root) = strdup("<TOP>");
+	NAME(patterns.root) = kstrdup("<TOP>");
 	NR_BARS(patterns.root) = 1;
 	NR_STEPS_PER_BAR(patterns.root) = 1;
 	
@@ -755,18 +755,29 @@ void KVstSequencerAudioProcessor::processBlock(AudioSampleBuffer& buffer,
 {
 	MARK();
 
-	MidiMessage midiMessage; 
-	AudioPlayHead::CurrentPositionInfo currentPositionInfo;
-	int position = 0;
+	ignoreUnused(buffer);
+
 	AudioPlayHead *audioPlayHead = NULL;
+	playbackPosition_t currentPositionInfo;
 	err_t err;
 	err_t *e = &err;
 
 	initErr(e);
 
-	if (((audioPlayHead = getPlayHead()) == NULL) ||
-	  (!audioPlayHead->getCurrentPosition(currentPositionInfo))) {
+	if ((audioPlayHead = getPlayHead()) == NULL) {
 		goto finish;
+	}
+
+	{
+		auto positionInfo = audioPlayHead->getPosition();
+		if (!positionInfo.hasValue()) {
+			goto finish;
+		}
+		currentPositionInfo.isPlaying = positionInfo->getIsPlaying() ? TRUE : FALSE;
+		currentPositionInfo.ppqPosition = positionInfo->getPpqPosition().orFallback(-1.0);
+		auto timeSig = positionInfo->getTimeSignature();
+		currentPositionInfo.timeSigNumerator =
+		  timeSig.hasValue() ? timeSig->numerator : BEATS_PER_BAR;
 	}
 
 	terror(process(&currentPositionInfo, mm, e))

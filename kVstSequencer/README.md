@@ -13,48 +13,68 @@ As a Linux user, I soon found myself searching for (Linux-compatible) step seque
 - **Pattern shifting & persistence**: Rotate patterns (and all child patterns proportionally) left or right, export/import pattern trees as `.ksq` files, and automatically save/restore the entire state (including all 12 banks and Live Mode) with your DAW project.
 
 # How to build
-kVstSequencer is built as a **VST3** plugin using [JUCE](https://juce.com/ "JUCE") and CMake (no legacy Steinberg VST2 SDK required). By default, CMake automatically fetches upstream JUCE 8.0.12 so that image codecs (`libjpeg`/`libpng`) and the VST3 SDK are built in—ensuring compatibility both with native DAWs and sandboxed Flatpak DAWs (such as the Bitwig Studio Flatpak).
+kVstSequencer is a self-contained **cross-platform** plugin for **Linux (VST3)**, **Windows (VST3)**, and **macOS (VST3 & AU)** built with [JUCE](https://juce.com/ "JUCE") and CMake (no legacy Steinberg VST2 SDK, no GLib, and no external `libkohaerenzstiftung` required). By default, CMake automatically fetches upstream JUCE 8.0.12 so that image codecs (`libjpeg`/`libpng`) and the VST3 SDK are built in—ensuring compatibility across native DAWs and sandboxed Flatpak DAWs (such as the Bitwig Studio Flatpak).
 
-## Install required packages (Ubuntu / Debian)
+## Linux (Ubuntu / Debian)
+Install the required system libraries:
 ~~~~
-sudo apt-get install git cmake build-essential pkg-config libasound2-dev libfreetype-dev libfontconfig-dev libgl-dev libgtk-3-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libglib2.0-dev
-~~~~
-
-## Check out libkohaerenzstiftung and kVstSequencer itself
-kVstSequencer also relies on `libkohaerenzstiftung`, my tiny utility library with defines and functions I commonly use across my different projects. You can either clone the whole C repository or sparse-check out just `kVstSequencer` and `libkohaerenzstiftung`:
-
-~~~~
-cd ~
-mkdir -p github/kohaerenzstifter/c
-cd github/kohaerenzstifter/c
-git init
-git remote add -f origin https://github.com/kohaerenzstifter/c.git
-git config core.sparseCheckout true
-echo "kohaerenzstiftung" >> .git/info/sparse-checkout
-echo "kVstSequencer" >> .git/info/sparse-checkout
-git pull origin master
+sudo apt-get install git cmake build-essential pkg-config libasound2-dev libfreetype-dev libfontconfig-dev libgl-dev libgtk-3-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev
 ~~~~
 
-## Build kVstSequencer (VST3)
-
+Configure and build:
 ~~~~
-cd ~/github/kohaerenzstifter/c/kVstSequencer
+cd kVstSequencer
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
 ~~~~
 
-Optional CMake variables:
-- `-DJUCE_PATH=/path/to/JUCE`: Use an existing local JUCE checkout instead of fetching JUCE automatically.
-- `-DUSE_SYSTEM_JUCE=ON`: Use the system `juce-modules-source` + `libvst3sdk-dev` packages instead of upstream JUCE *(note: Debian/Ubuntu's `juce-modules-source` dynamically links `libjpeg.so.8`, which is missing inside Flatpak DAWs)*.
-- `-DKOHAERENZSTIFTUNG_PATH=/path/to/kohaerenzstiftung`: Override the `libkohaerenzstiftung` path (defaults to `../kohaerenzstiftung`).
-
-The built VST3 bundle will be created at:
-
+Built plugin:
 ~~~~
 build/kVstSequencer_artefacts/Release/VST3/kVstSequencer.vst3
 ~~~~
 
-Copy `kVstSequencer.vst3` into `~/.vst3/` (or your DAW's VST3 folder, e.g. `~/bitwig-plugins/vst3/`). Make sure to add the **parent directory** containing `kVstSequencer.vst3` as a plug-in location in your DAW—not the `kVstSequencer.vst3` bundle folder itself.
+Copy `kVstSequencer.vst3` into `~/.vst3/` (or your DAW's VST3 folder). Make sure to add the **parent directory** containing `kVstSequencer.vst3` as a plug-in location in your DAW—not the `kVstSequencer.vst3` bundle folder itself.
+
+## Windows (Visual Studio 2022 / MSVC)
+Prerequisites: **Visual Studio 2022** (with *Desktop development with C++*), **CMake**, and **Git**.
+
+~~~~
+cd kVstSequencer
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+~~~~
+
+Built plugin:
+~~~~
+build\kVstSequencer_artefacts\Release\VST3\kVstSequencer.vst3
+~~~~
+
+Copy `kVstSequencer.vst3` into `C:\Program Files\Common Files\VST3\` (or your DAW's VST3 folder).
+
+## macOS (Apple Silicon & Intel)
+Prerequisites: **Xcode Command Line Tools** (`xcode-select --install`), **CMake**, and **Git**.
+
+~~~~
+cd kVstSequencer
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+~~~~
+
+To build a Universal Binary (`arm64` + `x86_64`), add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` to the configure step.
+
+Built plugins:
+~~~~
+build/kVstSequencer_artefacts/Release/VST3/kVstSequencer.vst3
+build/kVstSequencer_artefacts/Release/AU/kVstSequencer.component
+~~~~
+
+Copy them to `~/Library/Audio/Plug-Ins/VST3/` and `~/Library/Audio/Plug-Ins/Components/` (or pass `-DKVST_COPY_PLUGIN_AFTER_BUILD=ON` to CMake to copy automatically).
+
+## Optional CMake variables
+- `-DJUCE_PATH=/path/to/JUCE`: Use an existing local JUCE checkout instead of fetching JUCE automatically.
+- `-DKVST_FORMATS="VST3"` (or `"VST3;AU"` on macOS): Override which plugin formats to build.
+- `-DKVST_COPY_PLUGIN_AFTER_BUILD=ON`: Automatically copy built plugins into your user plug-in directory after building.
+- `-DUSE_SYSTEM_JUCE=ON`: (Linux) Use the system `juce-modules-source` + `libvst3sdk-dev` packages instead of upstream JUCE *(note: Debian/Ubuntu's `juce-modules-source` dynamically links `libjpeg.so.8`, which is missing inside Flatpak DAWs)*.
 
 ## Troubleshooting (Linux / Bitwig / Flatpak)
 - **Plugin not appearing after a rebuild**: If a previous scan failed, Bitwig caches the failure and skips the plugin on normal rescans. Either go to **Settings → Plug-ins → Show plug-in errors** and click **Re-scan** for `kVstSequencer.vst3`, or close Bitwig, delete the cached metadata, and restart:
