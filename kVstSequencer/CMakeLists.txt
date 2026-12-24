@@ -54,7 +54,6 @@ target_sources(kVstSequencer
         Source/table.c
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
-        $<$<PLATFORM_ID:Linux>:Source/glibc_compat.c>
 )
 
 target_include_directories(kVstSequencer
@@ -91,7 +90,10 @@ target_link_libraries(kVstSequencer
 )
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Avoid GLIBC_2.43-only atan2f/sqrtf symbols so the plugin loads in older runtimes (e.g. Flatpak)
+    # Avoid GLIBC_2.43-only atan2f/sqrtf symbols so the plugin loads in older runtimes (e.g. Flatpak).
+    # Link glibc_compat.c directly into the VST3 target without LTO so GNU ld resolves --wrap symbols reliably.
+    set_source_files_properties(Source/glibc_compat.c PROPERTIES COMPILE_OPTIONS "-fno-lto")
+    target_sources(kVstSequencer_VST3 PRIVATE Source/glibc_compat.c)
     target_link_options(kVstSequencer_VST3 PRIVATE
         -Wl,--as-needed
         -Wl,--wrap=atan2f
