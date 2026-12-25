@@ -40,7 +40,8 @@ void fireMidiMessage(midiMessage_t *midiMessage, err_t *e)
 	lock(FALSE);
 	locked = TRUE;
 
-	midiMessages = g_slist_prepend((GSList *) midiMessages, midiMessage);
+	kVstActiveState->midiMessages =
+	  g_slist_prepend((GSList *) kVstActiveState->midiMessages, midiMessage);
 
 finish:
 	if (locked) {
@@ -1378,7 +1379,7 @@ void setLive(pattern_t *newRoot, err_t *e)
 	live = (newRoot == NULL);
 
 	if (!live) {
-		velocity = 127;
+		kVstActiveState->velocity = 127;
 	}
 
 finish:

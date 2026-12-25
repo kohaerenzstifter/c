@@ -15,35 +15,33 @@
 #include "kVstSequencer.h"
 
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
-static CriticalSection *criticalSection = NULL;
+thread_local kVstState_t *kVstActiveState = NULL;
+
+#define initialised (kVstActiveState->initialised)
+#define nextPressedIdx (kVstActiveState->nextPressedIdx)
+#define pressed (kVstActiveState->pressed)
 
 void lock(gboolean deleteShuffled)
 {
 	MARK();
 
 	ignoreUnused(deleteShuffled);
-	criticalSection->enter();
+	((CriticalSection *) kVstActiveState->criticalSection)->enter();
 }
 
 void unlock(void)
 {
 	MARK();
 
-	criticalSection->exit();
+	((CriticalSection *) kVstActiveState->criticalSection)->exit();
 }
-
-static KVstSequencerAudioProcessorEditor
-  *kVstSequencerAudioProcessorEditor = NULL;
-static double lastBlockEndPpq = -1.0;
-static double playbackSampleRate = 48000.0;
-static gboolean isPlaying = FALSE;
-static gboolean initialised = FALSE;
 
 #define RESET_PATTERN() \
   do { \
-	lastBlockEndPpq = -1.0; \
+	kVstActiveState->lastBlockEndPpq = -1.0; \
   } while (FALSE);
 
 int8_t getShuffle(pattern_t *pattern)
@@ -148,7 +146,7 @@ static void doPerformNoteEventStep(noteEventStep_t *noteEventStep,
 		  (noteEvent_t *) noteEventStep->onNoteEvent->on.offNoteEvent;
 		MidiMessage on =
 		  MidiMessage::noteOn(channel, MIDI_PITCH(noteEventStep->onNoteEvent),
-		    ((juce::uint8) ((velocity * noteEventStep->onNoteEvent->on.velocity) / 127)));
+		    ((juce::uint8) ((kVstActiveState->velocity * noteEventStep->onNoteEvent->on.velocity) / 127)));
 		midiBuffer.addEvent(on, sampleOffset);
 		if (offNoteEvent->off.noteOffLink == NULL) {
 			notesOff.value = offNoteEvent->off.noteOffLink =
@@ -240,9 +238,6 @@ static void performPatternRange(pattern_t *pattern,
 	}
 }
 
-static int32_t nextPressedIdx = 0;
-static int32_t pressed[20];
-
 static void addNote(int32_t number)
 {
 	MARK();
@@ -304,7 +299,7 @@ static gboolean setRoot(MidiBuffer& midiBuffer)
 		const auto msg = metadata.getMessage();
 		if (msg.isNoteOn()) {
 			addNote(msg.getNoteNumber());
-			velocity = msg.getVelocity();
+			kVstActiveState->velocity = msg.getVelocity();
 		} else if (msg.isNoteOff()) {
 			removeNote(msg.getNoteNumber());
 		}
@@ -345,7 +340,8 @@ static void process(
 	int32_t timeSigNumerator = (currentPositionInfo->timeSigNumerator > 0) ?
 	  currentPositionInfo->timeSigNumerator : BEATS_PER_BAR;
 	const double bpm = (currentPositionInfo->bpm > 0.0) ? currentPositionInfo->bpm : 120.0;
-	const double sampleRate = (playbackSampleRate > 0.0) ? playbackSampleRate : 48000.0;
+	const double sampleRate = (kVstActiveState->playbackSampleRate > 0.0)
+	  ? kVstActiveState->playbackSampleRate : 48000.0;
 	const int numSamples = jmax(1, currentPositionInfo->numSamples);
 	const double beatsPerSample = (bpm / 60.0) / sampleRate;
 
@@ -363,7 +359,7 @@ static void process(
 	midiBuffer.clear();
 
 	if (!currentPositionInfo->isPlaying) {
-		if (isPlaying) {
+		if (kVstActiveState->isPlaying) {
 			terror(allNotesOff(e))
 			RESET_PATTERN();
 			guiSignalStop();
@@ -371,7 +367,7 @@ static void process(
 		stopped = TRUE;
 	}
 
-	for (cur = midiMessages; cur != NULL; cur = g_slist_next(cur)) {
+	for (cur = kVstActiveState->midiMessages; cur != NULL; cur = g_slist_next(cur)) {
 		MidiMessage mm;
 		midiMessage = (midiMessage_t *) cur->data;
 
@@ -391,7 +387,8 @@ static void process(
 		free(midiMessage); midiMessage = NULL;
 		midiBuffer.addEvent(mm, 0);
 	}
-	g_slist_free((GSList *) midiMessages); midiMessages = NULL;
+	g_slist_free((GSList *) kVstActiveState->midiMessages);
+	kVstActiveState->midiMessages = NULL;
 
 	if (stopped) {
 		goto finish;
@@ -407,15 +404,15 @@ static void process(
 		double blockEndPpq = blockStartPpq + ((double) numSamples * beatsPerSample);
 		double intervalStartPpq = blockStartPpq;
 
-		if ((!isPlaying) || (lastBlockEndPpq < 0.0) ||
-		  (blockStartPpq < (lastBlockEndPpq - 1e-4)) ||
-		  ((blockStartPpq - lastBlockEndPpq) > 0.05)) {
-			if (isPlaying) {
+		if ((!kVstActiveState->isPlaying) || (kVstActiveState->lastBlockEndPpq < 0.0) ||
+		  (blockStartPpq < (kVstActiveState->lastBlockEndPpq - 1e-4)) ||
+		  ((blockStartPpq - kVstActiveState->lastBlockEndPpq) > 0.05)) {
+			if (kVstActiveState->isPlaying) {
 				terror(allNotesOff(e))
 			}
 			intervalStartPpq = blockStartPpq;
 		} else {
-			intervalStartPpq = lastBlockEndPpq;
+			intervalStartPpq = kVstActiveState->lastBlockEndPpq;
 			if (blockEndPpq < intervalStartPpq) {
 				blockEndPpq = intervalStartPpq;
 			}
@@ -428,7 +425,7 @@ static void process(
 			  timeSigNumerator, midiBuffer);
 		}
 
-		lastBlockEndPpq = blockEndPpq;
+		kVstActiveState->lastBlockEndPpq = blockEndPpq;
 
 		{
 			const double normalizedTick =
@@ -442,7 +439,7 @@ static void process(
 	}
 
 finish:
-	isPlaying = (!stopped) && currentPositionInfo->isPlaying;
+	kVstActiveState->isPlaying = (!stopped) && currentPositionInfo->isPlaying;
 	free(midiMessage);
 	if (locked)  {
 		unlock();
@@ -472,7 +469,7 @@ static void setup(err_t *e)
 {
 	MARK();
 
-	criticalSection = new CriticalSection();
+	kVstActiveState->criticalSection = new CriticalSection();
 
 	terror(setupPatterns(e))
 
@@ -499,6 +496,12 @@ KVstSequencerAudioProcessor::KVstSequencerAudioProcessor()
 #if 0
 	setOutput("/tmp/kVstSequencer.out", "/tmp/kVstSequencer.err", NULL);
 #endif
+	memset(&sequencerState, 0, sizeof(sequencerState));
+	sequencerState.velocity = 127;
+	sequencerState.lastBlockEndPpq = -1.0;
+	sequencerState.playbackSampleRate = 48000.0;
+
+	KSequencerStateScope scope(&sequencerState);
 	err_t err;
 	err_t *e = &err;
 
@@ -518,10 +521,10 @@ static void teardownSynchronisation(void)
 	MARK();
 
 	initialised = FALSE;
-	isPlaying = FALSE;
-	lastBlockEndPpq = -1.0;
+	kVstActiveState->isPlaying = FALSE;
+	kVstActiveState->lastBlockEndPpq = -1.0;
 	nextPressedIdx = 0;
-	kVstSequencerAudioProcessorEditor = NULL;
+	kVstActiveState->editor = NULL;
 }
 
 static void teardownPatterns(void)
@@ -533,7 +536,7 @@ static void teardownPatterns(void)
 	}
 	patterns.root = NULL;
 	live = FALSE;
-	velocity = 127;
+	kVstActiveState->velocity = 127;
 
 	for (uint32_t i = 0; i < ARRAY_SIZE(banks); i++) {
 		if (banks[i] != NULL) {
@@ -544,8 +547,8 @@ static void teardownPatterns(void)
 
 	g_slist_free((GSList *) notesOff.value);
 	notesOff.value = NULL;
-	g_slist_free_full((GSList *) midiMessages, free);
-	midiMessages = NULL;
+	g_slist_free_full((GSList *) kVstActiveState->midiMessages, free);
+	kVstActiveState->midiMessages = NULL;
 }
 
 static void teardown(void)
@@ -555,14 +558,15 @@ static void teardown(void)
 	teardownSynchronisation();
 	teardownPatterns();
 
-	delete criticalSection;
-	criticalSection = NULL;
+	delete (CriticalSection *) kVstActiveState->criticalSection;
+	kVstActiveState->criticalSection = NULL;
 }
 
 KVstSequencerAudioProcessor::~KVstSequencerAudioProcessor()
 {
 	MARK();
 
+	KSequencerStateScope scope(&sequencerState);
 	teardown();
 }
 
@@ -646,9 +650,10 @@ void KVstSequencerAudioProcessor::prepareToPlay (double sampleRate,
 {
 	MARK();
 
+	KSequencerStateScope scope(&sequencerState);
 	ignoreUnused(samplesPerBlock);
 	if (sampleRate > 0.0) {
-		playbackSampleRate = sampleRate;
+		kVstActiveState->playbackSampleRate = sampleRate;
 	}
 }
 
@@ -692,6 +697,7 @@ void KVstSequencerAudioProcessor::processBlock(AudioSampleBuffer& buffer,
 {
 	MARK();
 
+	KSequencerStateScope scope(&sequencerState);
 	buffer.clear();
 
 	AudioPlayHead *audioPlayHead = NULL;
@@ -737,10 +743,8 @@ AudioProcessorEditor* KVstSequencerAudioProcessor::createEditor()
 {
 	MARK();
 
-	kVstSequencerAudioProcessorEditor =
-	  new KVstSequencerAudioProcessorEditor (*this);
-
-    return kVstSequencerAudioProcessorEditor;
+	KSequencerStateScope scope(&sequencerState);
+	return new KVstSequencerAudioProcessorEditor (*this);
 }
 
 
@@ -748,6 +752,8 @@ AudioProcessorEditor* KVstSequencerAudioProcessor::createEditor()
 void KVstSequencerAudioProcessor::getStateInformation (MemoryBlock& destData)
 {
 	MARK();
+
+	KSequencerStateScope scope(&sequencerState);
 
     // You should use this method to store your parameters in the memory block.
     // You could do that either as raw data, or use the XML or ValueTree classes
@@ -801,6 +807,7 @@ void KVstSequencerAudioProcessor::setStateInformation (const void* data,
 	block, whose contents will have been created by the getStateInformation()
 	call.
 */
+	KSequencerStateScope scope(&sequencerState);
 	uint32_t length = 0;
 	gboolean locked = FALSE;
 	gboolean stateChanged = FALSE;
@@ -873,8 +880,6 @@ finish:
 AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
 	MARK();
-
-	RESET_PATTERN();
 
     return new KVstSequencerAudioProcessor();
 }

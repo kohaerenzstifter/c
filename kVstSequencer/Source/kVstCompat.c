@@ -199,7 +199,7 @@ gchar *g_strstrip(gchar *string)
 
 char *err2string(err_t *e)
 {
-	static char result[256];
+	static KVST_THREAD_LOCAL char result[256];
 	if ((e != NULL) && e->failed) {
 		snprintf(result, sizeof(result), "Error in %s:%d (strerror: %s)",
 		  (e->file != NULL) ? e->file : "<unknown>", e->line, strerror(errno));

@@ -306,6 +306,3 @@ When a pattern has more than 16 steps per bar, the step grid becomes horizontall
 ## Bottom Control Row
 - **`<< SHIFT` / `SHIFT >>`**: Rotates all steps in the current pattern one step to the left or right (wrapping around) and proportionally shifts all child patterns along with it. Disabled if the pattern has fewer than 2 steps or if any step is locked by its parent.
 
-# Known Limitations
-- **Separate plugin process per instance**: kVstSequencer stores its pattern state in process-global variables, so multiple instances must **not** share the same plugin host process. If you use more than one instance of kVstSequencer in a project, configure your DAW to host each plugin instance in its own separate process (for example, in Bitwig Studio enable *Individually* plug-in hosting mode in *Settings → Plug-ins*).
-

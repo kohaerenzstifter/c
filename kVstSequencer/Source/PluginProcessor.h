@@ -50,9 +50,34 @@ public:
     void getStateInformation (MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    kVstState_t *getSequencerState() { return &sequencerState; }
+
 private:
+    kVstState_t sequencerState;
+
     //==============================================================================
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KVstSequencerAudioProcessor)
+};
+
+class KSequencerStateScope
+{
+public:
+    explicit KSequencerStateScope(kVstState_t *state) noexcept
+      : previous(kVstActiveState)
+    {
+        kVstActiveState = state;
+    }
+
+    ~KSequencerStateScope() noexcept
+    {
+        kVstActiveState = previous;
+    }
+
+    KSequencerStateScope(const KSequencerStateScope&) = delete;
+    KSequencerStateScope& operator=(const KSequencerStateScope&) = delete;
+
+private:
+    kVstState_t *previous;
 };
 
 #endif  // PLUGINPROCESSOR_H_INCLUDED

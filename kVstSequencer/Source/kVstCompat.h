@@ -10,6 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_MSC_VER) && !defined(__cplusplus)
+#define KVST_THREAD_LOCAL __declspec(thread)
+#elif defined(__cplusplus)
+#define KVST_THREAD_LOCAL thread_local
+#else
+#define KVST_THREAD_LOCAL _Thread_local
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -349,18 +349,6 @@ extern char dummy[((MAX_EVENTSTEPS_PER_BAR % BEATS_PER_BAR) == 0) ? 1 : -1];
 
 #define COMMA ,
 
-VARIABLE( \
-  volatile gboolean, \
-  live, \
-  FALSE \
-)
-
-VARIABLE ( \
-  volatile int32_t, \
-  velocity, \
-  127 \
-)
-
 typedef struct kVstPatterns {
 	pattern_t *root;
 } kVstPatterns_t;
@@ -375,26 +363,34 @@ typedef struct kVstListHolder {
 	GSList *value;
 } kVstListHolder_t;
 
+typedef struct kVstState {
+	volatile gboolean live;
+	volatile int32_t velocity;
+	kVstPatterns_t patterns;
+	pattern_t *banks[NR_BANKS];
+	GSList *midiMessages;
+	kVstListHolder_t notesOff;
+	void *criticalSection;
+	void *editor;
+	double lastBlockEndPpq;
+	double playbackSampleRate;
+	gboolean isPlaying;
+	gboolean initialised;
+	int32_t nextPressedIdx;
+	int32_t pressed[20];
+} kVstState_t;
+
+#ifdef __cplusplus
+extern thread_local kVstState_t *kVstActiveState;
+
+#define live (kVstActiveState->live)
+#define patterns (kVstActiveState->patterns)
+#define banks (kVstActiveState->banks)
+#define notesOff (kVstActiveState->notesOff)
+#endif
+
 VARIABLE( \
-  kVstPatterns_t, \
-  patterns, \
-  { NULL } \
-)
-
-VARIABLE ( \
-  pattern_t *, \
-  banks[NR_BANKS], \
-  { NULL } \
-)
-
-VARIABLE ( \
-  GSList *, \
-  midiMessages, \
-  NULL \
-)
-
-VARIABLE( \
-  kVstNote_t, \
+  const kVstNote_t, \
   notes[7], \
   { \
     { NOTE_C COMMA TRUE COMMA 24 } COMMA \
@@ -405,12 +401,6 @@ VARIABLE( \
     { NOTE_A COMMA TRUE COMMA 33 } COMMA \
     { NOTE_B COMMA FALSE COMMA 35 } \
   } \
-)
-
-VARIABLE( \
-  kVstListHolder_t, \
-  notesOff, \
-  { NULL } \
 )
 
 void freeControllerValue(controllerValue_t *controllerValue);

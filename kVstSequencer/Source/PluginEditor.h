@@ -13,8 +13,12 @@
 #ifndef PLUGINEDITOR_H_INCLUDED
 #define PLUGINEDITOR_H_INCLUDED
 
+#include <memory>
+
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+
+struct KEditorContext;
 
 //==============================================================================
 /**
@@ -30,10 +34,13 @@ public:
     void resized(void) override;
 	void handleCommandMessage(int) override;
 
+    KEditorContext *getEditorContext() { return ctx.get(); }
+
 private:
     // This reference is provided as a quick way for your editor to
     // access the processor object that created it.
     KVstSequencerAudioProcessor& processor;
+    std::unique_ptr<KEditorContext> ctx;
 	
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KVstSequencerAudioProcessorEditor)
 };

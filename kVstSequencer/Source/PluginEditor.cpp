@@ -326,7 +326,217 @@ public:
 	}
 };
 
-static std::unique_ptr<KSequencerLookAndFeel> kLookAndFeel;
+typedef enum {
+	pickTypeDummy,
+	pickTypeMore,
+	pickTypeLess
+} pickType_t;
+
+typedef void (*fnButtonCallback_t)(void *data);
+typedef void (*fnPickNumber_t)(pickType_t pickType);
+
+class HeaderBarComponent;
+class StepsViewport;
+class SimpleLabel;
+class SimpleButton;
+class SimpleToggleButton;
+class SpinButton;
+class DialogComponent;
+class StepColumnComponent;
+
+struct KEditorContext
+{
+	KVstSequencerAudioProcessor& processor;
+	std::unique_ptr<KSequencerLookAndFeel> kLookAndFeel;
+	struct {
+		KVstSequencerAudioProcessorEditor *kVstSequencerAudioProcessorEditor;
+		CompositeComponent *compositeComponent;
+	} application;
+	struct {
+		pattern_t *pattern;
+		uint32_t bar;
+	} current;
+	struct {
+		pattern_t *pattern;
+		uint32_t bar;
+		GSList *stepColumns;
+		uint32_t userStepsPerBar;
+		uint32_t bars;
+		uint64_t generation;
+		uint64_t lastGeneration;
+		StepColumnComponent *lastColumn;
+		struct {
+			CriticalSection *criticalSection;
+			volatile gboolean value;
+		} rebuild;
+	} signalling;
+	volatile gboolean initialised;
+	gboolean randomising;
+	struct {
+		pattern_t *pattern;
+		TextEditor *nameEntry;
+		void *value;
+		gboolean noteSetup;
+		union {
+			struct {
+				SpinButton *valueSpinButton;
+			} controllerOrVelocity;
+			struct {
+				SimpleToggleButton *noteRadios[ARRAY_SIZE(notes)];
+				SimpleToggleButton *sharpCheckButton;
+				SimpleToggleButton *lockToneCheckButton;
+				SpinButton *octaveSpinButton;
+				SpinButton *octaveRandRangeSpinButton;
+				SimpleLabel *randomDescriptionLabel;
+			} note;
+		};
+	} setupValue;
+	struct {
+		uint32_t nextPattern;
+		pattern_t *parent;
+		patternType_t patternType;
+		TextEditor *nameEntry;
+		SimpleToggleButton *dummyRadio;
+		SimpleToggleButton *noteRadio;
+		SimpleToggleButton *controllerRadio;
+		SpinButton *channelSpinButton;
+		SpinButton *controllerSpinButton;
+	} createPattern;
+	Component::SafePointer<DialogWindow> dialogWindow;
+	DialogComponent *activeDialogComponent;
+	struct {
+		pattern_t *parent;
+		pattern_t *hideMe;
+	} patternList;
+	HeaderBarComponent *headerBar;
+	StepsViewport *stepsViewport;
+	SimpleButton *parentOrModeButton;
+	SimpleButton *topOrAssignOrEditButton;
+	SimpleButton *promoteButton;
+	SimpleButton *loadButton;
+	SimpleButton *storeButton;
+	SimpleButton *barsButton;
+	SimpleButton *stepsPerBarButton;
+	SimpleButton *shuffleWithParentButton;
+	SimpleButton *shuffleRateButton;
+	Slider *shuffleSlider;
+	SimpleButton *childrenButton;
+	SimpleButton *siblingsButton;
+	SimpleButton *previousButton;
+	SimpleButton *nextButton;
+	SimpleButton *valuesButton;
+	SimpleButton *velocitiesButton;
+	SimpleButton *randomiseButton;
+	Slider *randomiseSlider;
+	SimpleButton *shiftLeftButton;
+	SimpleButton *shiftRightButton;
+	struct {
+		SimpleLabel *label;
+		SimpleButton *upButton;
+		SimpleButton *downButton;
+		fnPickNumber_t fnPickNumber;
+		void *ptr;
+	} numberPicker;
+	std::unique_ptr<FileChooser> activeFileChooser;
+
+	KEditorContext(KVstSequencerAudioProcessor& p, KVstSequencerAudioProcessorEditor *ed)
+	  : processor(p),
+	    application{ed, NULL},
+	    current{NULL, 0},
+	    signalling{NULL, 0, NULL, 0, 0, 0, 0, NULL, {NULL, FALSE}},
+	    initialised(FALSE),
+	    randomising(FALSE),
+	    setupValue{},
+	    createPattern{0, NULL, patternTypeDummy, NULL, NULL, NULL, NULL, NULL, NULL},
+	    activeDialogComponent(NULL),
+	    patternList{NULL, NULL},
+	    headerBar(NULL),
+	    stepsViewport(NULL),
+	    parentOrModeButton(NULL),
+	    topOrAssignOrEditButton(NULL),
+	    promoteButton(NULL),
+	    loadButton(NULL),
+	    storeButton(NULL),
+	    barsButton(NULL),
+	    stepsPerBarButton(NULL),
+	    shuffleWithParentButton(NULL),
+	    shuffleRateButton(NULL),
+	    shuffleSlider(NULL),
+	    childrenButton(NULL),
+	    siblingsButton(NULL),
+	    previousButton(NULL),
+	    nextButton(NULL),
+	    valuesButton(NULL),
+	    velocitiesButton(NULL),
+	    randomiseButton(NULL),
+	    randomiseSlider(NULL),
+	    shiftLeftButton(NULL),
+	    shiftRightButton(NULL),
+	    numberPicker{NULL, NULL, NULL, NULL, NULL}
+	{
+	}
+};
+
+static thread_local KEditorContext *kVstActiveEditor = NULL;
+
+class KEditorScope
+{
+public:
+	explicit KEditorScope(KEditorContext *ctx) noexcept
+	  : prevEditor(kVstActiveEditor),
+	    stateScope((ctx != NULL) ? ctx->processor.getSequencerState() : kVstActiveState)
+	{
+		kVstActiveEditor = ctx;
+	}
+
+	~KEditorScope() noexcept
+	{
+		kVstActiveEditor = prevEditor;
+	}
+
+	KEditorScope(const KEditorScope&) = delete;
+	KEditorScope& operator=(const KEditorScope&) = delete;
+
+private:
+	KEditorContext *prevEditor;
+	KSequencerStateScope stateScope;
+};
+
+#define kLookAndFeel (kVstActiveEditor->kLookAndFeel)
+#define application (kVstActiveEditor->application)
+#define current (kVstActiveEditor->current)
+#define signalling (kVstActiveEditor->signalling)
+#define initialised (kVstActiveEditor->initialised)
+#define randomising (kVstActiveEditor->randomising)
+#define setupValue (kVstActiveEditor->setupValue)
+#define createPattern (kVstActiveEditor->createPattern)
+#define dialogWindow (kVstActiveEditor->dialogWindow)
+#define activeDialogComponent (kVstActiveEditor->activeDialogComponent)
+#define patternList (kVstActiveEditor->patternList)
+#define headerBar (kVstActiveEditor->headerBar)
+#define stepsViewport (kVstActiveEditor->stepsViewport)
+#define parentOrModeButton (kVstActiveEditor->parentOrModeButton)
+#define topOrAssignOrEditButton (kVstActiveEditor->topOrAssignOrEditButton)
+#define promoteButton (kVstActiveEditor->promoteButton)
+#define loadButton (kVstActiveEditor->loadButton)
+#define storeButton (kVstActiveEditor->storeButton)
+#define barsButton (kVstActiveEditor->barsButton)
+#define stepsPerBarButton (kVstActiveEditor->stepsPerBarButton)
+#define shuffleWithParentButton (kVstActiveEditor->shuffleWithParentButton)
+#define shuffleRateButton (kVstActiveEditor->shuffleRateButton)
+#define shuffleSlider (kVstActiveEditor->shuffleSlider)
+#define childrenButton (kVstActiveEditor->childrenButton)
+#define siblingsButton (kVstActiveEditor->siblingsButton)
+#define previousButton (kVstActiveEditor->previousButton)
+#define nextButton (kVstActiveEditor->nextButton)
+#define valuesButton (kVstActiveEditor->valuesButton)
+#define velocitiesButton (kVstActiveEditor->velocitiesButton)
+#define randomiseButton (kVstActiveEditor->randomiseButton)
+#define randomiseSlider (kVstActiveEditor->randomiseSlider)
+#define shiftLeftButton (kVstActiveEditor->shiftLeftButton)
+#define shiftRightButton (kVstActiveEditor->shiftRightButton)
+#define numberPicker (kVstActiveEditor->numberPicker)
+#define activeFileChooser (kVstActiveEditor->activeFileChooser)
 
 static void styleButton(Button *button, Colour colour)
 {
@@ -350,23 +560,6 @@ static juce::Rectangle<int> getSubRectangle(gboolean vertical,
 
 	return result;
 }
-
-typedef enum {
-	pickTypeDummy,
-	pickTypeMore,
-	pickTypeLess
-} pickType_t;
-
-typedef void (*fnButtonCallback_t)(void *data);
-typedef void (*fnPickNumber_t)(pickType_t pickType);
-
-static struct {
-	KVstSequencerAudioProcessorEditor *kVstSequencerAudioProcessorEditor;
-	CompositeComponent *compositeComponent;
-} application = {
-	NULL,
-	NULL
-};
 
 CompositeComponent::CompositeComponent(Component *parent, gboolean vertical) :
   Component(), vertical(vertical)
@@ -402,19 +595,11 @@ void CompositeComponent::resized()
 	}
 }
 
-static struct {
-	pattern_t *pattern;
-	uint32_t bar;
-} current = {
-	NULL,
-	0
-};
-
 class StepsViewport : public Viewport
 {
 public:
 	StepsViewport(Component *parent) :
-	  Viewport(), stepsComponent(NULL), numSteps(0) {
+	  Viewport(), ctx(kVstActiveEditor), stepsComponent(NULL), numSteps(0) {
 		MARK();
 
 		this->setScrollBarsShown(FALSE, TRUE);
@@ -435,6 +620,7 @@ public:
 	}
 
 	void paint(Graphics& g) override {
+		KEditorScope scope(this->ctx);
 		auto bounds = getLocalBounds().toFloat();
 		g.setColour(KTheme::bgWell);
 		g.fillRoundedRectangle(bounds, 6.0f);
@@ -501,6 +687,7 @@ public:
 	}
 
 private:
+	KEditorContext *ctx;
 	CompositeComponent *stepsComponent;
 	uint32_t numSteps;
 };
@@ -634,38 +821,6 @@ class StepColumnComponent;
 #define SIGNALLING_MUX
 
 #ifdef SIGNALLING
-static struct {
-	pattern_t *pattern;
-	uint32_t bar;
-	GSList *stepColumns;
-	uint32_t userStepsPerBar;
-	uint32_t bars;
-	uint64_t generation;
-	uint64_t lastGeneration;
-	StepColumnComponent *lastColumn;
-#ifdef SIGNALLING_MUX
-	struct {
-		CriticalSection *criticalSection;
-		volatile gboolean value;
-	} rebuild;
-#endif
-} signalling = {
-	NULL,
-	0,
-	NULL,
-	0,
-	0,
-	0,
-	0,
-	NULL,
-#ifdef SIGNALLING_MUX
-	{
-		NULL,
-		FALSE
-	}
-#endif
-};
-
 static void setColumnPlayhead(StepColumnComponent *column, bool active);
 
 static void unsignalStep()
@@ -737,11 +892,12 @@ finish:
 #endif
 static void destroyDialog(void);
 static void enterPattern(pattern_t *pattern);
-static volatile gboolean initialised = FALSE;
 
 void KVstSequencerAudioProcessorEditor::handleCommandMessage(int commandId)
 {
 	MARK();
+
+	KEditorScope scope(this->ctx.get());
 
 	if (!initialised) {
 		return;
@@ -789,45 +945,37 @@ void guiSignalStep(int step)
 {
 	MARK();
 
-	if ((!initialised) || (application.kVstSequencerAudioProcessorEditor == NULL)) {
-		goto finish;
+	KVstSequencerAudioProcessorEditor *ed =
+	  (kVstActiveState != NULL)
+	    ? (KVstSequencerAudioProcessorEditor *) kVstActiveState->editor : NULL;
+	if (ed != NULL) {
+		ed->postCommandMessage(step);
 	}
-
-	application.kVstSequencerAudioProcessorEditor->postCommandMessage(step);
-
-finish:
-	return;
 }
 
 void guiSignalStop(void)
 {
 	MARK();
 
-	if ((!initialised) || (application.kVstSequencerAudioProcessorEditor == NULL)) {
-		goto finish;
+	KVstSequencerAudioProcessorEditor *ed =
+	  (kVstActiveState != NULL)
+	    ? (KVstSequencerAudioProcessorEditor *) kVstActiveState->editor : NULL;
+	if (ed != NULL) {
+		ed->postCommandMessage(-1);
 	}
-
-	application.kVstSequencerAudioProcessorEditor->postCommandMessage(-1);
-
-finish:
-	return;
 }
 
 void guiSignalStateLoaded(void)
 {
 	MARK();
 
-	if ((!initialised) || (application.kVstSequencerAudioProcessorEditor == NULL)) {
-		goto finish;
+	KVstSequencerAudioProcessorEditor *ed =
+	  (kVstActiveState != NULL)
+	    ? (KVstSequencerAudioProcessorEditor *) kVstActiveState->editor : NULL;
+	if (ed != NULL) {
+		ed->postCommandMessage(-2);
 	}
-
-	application.kVstSequencerAudioProcessorEditor->postCommandMessage(-2);
-
-finish:
-	return;
 }
-
-static gboolean randomising = FALSE;
 
 static void slide(uint32_t idx, err_t *e)
 {
@@ -847,7 +995,7 @@ class SimpleButtonListener : public Button::Listener
 {
 public:
 	SimpleButtonListener(fnButtonCallback_t callback, void *data) : 
-	  callback(callback), data(data) {
+	  ctx(kVstActiveEditor), callback(callback), data(data) {
 		MARK();
 	}
 
@@ -858,6 +1006,8 @@ public:
     void buttonClicked(Button *button) override {
 		MARK();
 
+		ignoreUnused(button);
+		KEditorScope scope(this->ctx);
 		this->callback(this->data);
 	}
 
@@ -866,6 +1016,7 @@ public:
 	}
 
 private:
+	KEditorContext *ctx;
 	fnButtonCallback_t callback;
 	void *data;
 };
@@ -1125,7 +1276,7 @@ public:
 	  int32_t (*more)(int32_t value) = NULL,
 	  int32_t (*less)(int32_t value) = NULL, gboolean editable = TRUE,
 	  valueChangedListener_t valueChangedListener = NULL) :
-	  CompositeComponent(parent, FALSE), min(min), max(max), value(value),
+	  CompositeComponent(parent, FALSE), ctx(kVstActiveEditor), min(min), max(max), value(value),
 	  enabled(TRUE), more(more), less(less), valueChangedListener(valueChangedListener) {
 		MARK();
 
@@ -1203,6 +1354,7 @@ finish:
 	virtual void labelTextChanged(Label *label) override {
 		MARK();
 
+		KEditorScope scope(this->ctx);
 		char *copy = kstrdup(label->getText(FALSE).toRawUTF8());
 		gchar *string = g_strstrip(((gchar *) copy));
 		uint32_t i = 0;
@@ -1273,54 +1425,13 @@ finish:
 	}
 
 private:
+	KEditorContext *ctx;
 	SimpleButton *downButton;
 	SimpleButton *upButton;
 	int32_t min;
 	int32_t max;
 	String *lastResult;
 	valueChangedListener_t valueChangedListener;
-};
-
-static struct {
-	pattern_t *pattern;
-	TextEditor *nameEntry;
-	void *value;
-	gboolean noteSetup;
-	union {
-		struct {
-			SpinButton *valueSpinButton;
-		} controllerOrVelocity;
-		struct {
-			SimpleToggleButton *noteRadios[ARRAY_SIZE(notes)];
-			SimpleToggleButton *sharpCheckButton;
-			SimpleToggleButton *lockToneCheckButton;
-			SpinButton *octaveSpinButton;
-			SpinButton *octaveRandRangeSpinButton;
-			SimpleLabel *randomDescriptionLabel;
-		} note;
-	};
-} setupValue;
-
-static struct {
-	uint32_t nextPattern;
-	pattern_t *parent;
-	patternType_t patternType;
-	TextEditor *nameEntry;
-	SimpleToggleButton *dummyRadio;
-	SimpleToggleButton *noteRadio;
-	SimpleToggleButton *controllerRadio;
-	SpinButton *channelSpinButton;
-	SpinButton *controllerSpinButton;
-} createPattern = {
-	0,
-	NULL,
-	patternTypeDummy,
-	NULL,
-	NULL,
-	NULL,
-	NULL,
-	NULL,
-	NULL
 };
 
 static void cbDecrement(void *data)
@@ -1359,7 +1470,7 @@ class DialogComponent : public Component
 {
 public:
 	DialogComponent(CompositeComponent * (*fnGetDialog) (DialogComponent *)) : 
-	  Component(), compositeComponent(NULL) {
+	  Component(), ctx(kVstActiveEditor), compositeComponent(NULL) {
 		MARK();
 
 		this->compositeComponent = fnGetDialog(this);
@@ -1377,6 +1488,7 @@ public:
 	}
 
 	void resized() override {
+		KEditorScope scope(this->ctx);
 		if (this->compositeComponent != NULL) {
 			this->compositeComponent->setBounds(getLocalBounds());
 		}
@@ -1389,16 +1501,15 @@ public:
 	}
 
 private:
+	KEditorContext *ctx;
 	CompositeComponent *compositeComponent;
 };
-
-static Component::SafePointer<DialogWindow> dialogWindow;
-static DialogComponent *activeDialogComponent = NULL;
 
 DialogComponent::~DialogComponent()
 {
 	MARK();
 
+	KEditorScope scope(this->ctx);
 	if (activeDialogComponent == this) {
 		activeDialogComponent = NULL;
 		if (application.compositeComponent != NULL) {
@@ -1436,11 +1547,6 @@ static void destroyDialog(void)
 		application.compositeComponent->setEnabled(TRUE);
 	}
 }
-
-static struct {
-	pattern_t *parent;
-	pattern_t *hideMe;
-} patternList;
 
 static CompositeComponent *getPatternListDialog(
   DialogComponent *dialogComponent);
@@ -2155,13 +2261,14 @@ static CompositeComponent *getSetupValueDialog(
 class HeaderBarComponent : public Component
 {
 public:
-	HeaderBarComponent(Component *parent) {
+	HeaderBarComponent(Component *parent) : ctx(kVstActiveEditor) {
 		if (parent != NULL) {
 			parent->addAndMakeVisible(this);
 		}
 	}
 
 	void paint(Graphics& g) override {
+		KEditorScope scope(this->ctx);
 		auto bounds = getLocalBounds();
 		g.setColour(KTheme::bgHeader);
 		g.fillRect(bounds);
@@ -2267,30 +2374,10 @@ public:
 		g.setFont(Font(FontOptions(12.5f, Font::bold)));
 		g.drawFittedText(path, area.reduced(8, 0), Justification::centredRight, 1);
 	}
-};
 
-static HeaderBarComponent *headerBar = NULL;
-static StepsViewport *stepsViewport = NULL;
-static SimpleButton *parentOrModeButton = NULL;
-static SimpleButton *topOrAssignOrEditButton = NULL;
-static SimpleButton *promoteButton = NULL;
-static SimpleButton *loadButton = NULL;
-static SimpleButton *storeButton = NULL;
-static SimpleButton *barsButton = NULL;
-static SimpleButton *stepsPerBarButton = NULL;
-static SimpleButton *shuffleWithParentButton = NULL;
-static SimpleButton *shuffleRateButton = NULL;
-static Slider *shuffleSlider = NULL;
-static SimpleButton *childrenButton = NULL;
-static SimpleButton *siblingsButton = NULL;
-static SimpleButton *previousButton = NULL;
-static SimpleButton *nextButton = NULL;
-static SimpleButton *valuesButton = NULL;
-static SimpleButton *velocitiesButton = NULL;
-static SimpleButton *randomiseButton = NULL;
-static Slider *randomiseSlider = NULL;
-static SimpleButton *shiftLeftButton = NULL;
-static SimpleButton *shiftRightButton = NULL;
+private:
+	KEditorContext *ctx;
+};
 
 static void setTexts(void)
 {
@@ -2796,14 +2883,6 @@ static SimpleButton *getSimpleButton(Component *parent,
 
 	return result;
 }
-
-static struct {
-	SimpleLabel *label;
-	SimpleButton *upButton;
-	SimpleButton *downButton;
-	fnPickNumber_t fnPickNumber;
-	void *ptr;
-} numberPicker;
 
 static void cbSetBars(void *data)
 {
@@ -3845,13 +3924,14 @@ finish:
 	return;
 }
 
-static std::unique_ptr<FileChooser> activeFileChooser;
-
 static void cbLoad(void *data)
 {
 	MARK();
 
 	ignoreUnused(data);
+
+	Component::SafePointer<KVstSequencerAudioProcessorEditor> safeEd(
+	  application.kVstSequencerAudioProcessorEditor);
 
 	activeFileChooser = std::make_unique<FileChooser>("Select path ...",
 	  File::getSpecialLocation(File::userHomeDirectory),
@@ -3859,7 +3939,11 @@ static void cbLoad(void *data)
 
 	activeFileChooser->launchAsync(
 	  FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-	  [](const FileChooser& chooser) {
+	  [safeEd](const FileChooser& chooser) {
+		if (safeEd == nullptr) {
+			return;
+		}
+		KEditorScope scope(safeEd->getEditorContext());
 		err_t error;
 		err_t *e = &error;
 		gboolean locked = FALSE;
@@ -3927,6 +4011,9 @@ static void cbStore(void *data)
 
 	ignoreUnused(data);
 
+	Component::SafePointer<KVstSequencerAudioProcessorEditor> safeEd(
+	  application.kVstSequencerAudioProcessorEditor);
+
 	activeFileChooser = std::make_unique<FileChooser>("Select path ...",
 	  File::getSpecialLocation(File::userHomeDirectory),
 	  FILE_PATTERN);
@@ -3934,7 +4021,11 @@ static void cbStore(void *data)
 	activeFileChooser->launchAsync(
 	  FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles
 	    | FileBrowserComponent::warnAboutOverwriting,
-	  [](const FileChooser& chooser) {
+	  [safeEd](const FileChooser& chooser) {
+		if (safeEd == nullptr) {
+			return;
+		}
+		KEditorScope scope(safeEd->getEditorContext());
 		std::unique_ptr<FileOutputStream> fileOutputStream;
 		err_t error;
 		err_t *e = &error;
@@ -4239,7 +4330,13 @@ static CompositeComponent *getCentreBox(CompositeComponent *compositeComponent)
 		return String(iv) + "%";
 	};
 	shuffleSlider->setTextBoxIsEditable(true);
-	shuffleSlider->onValueChange = []() { cbShuffleChanged(); };
+	{
+		KEditorContext *ctx = kVstActiveEditor;
+		shuffleSlider->onValueChange = [ctx]() {
+			KEditorScope scope(ctx);
+			cbShuffleChanged();
+		};
+	}
 	shuffleBox->addAndMakeVisible(shuffleSlider);
 
 	box = getBox(result, FALSE);
@@ -4440,10 +4537,14 @@ KVstSequencerAudioProcessorEditor::KVstSequencerAudioProcessorEditor(
 {
 	MARK();
 
+	ctx = std::make_unique<KEditorContext>(p, this);
+	KEditorScope scope(ctx.get());
+
 	setup(this);
 	enterPattern(((pattern_t *) patterns.root));
 
 	lock(FALSE);
+	kVstActiveState->editor = this;
 	initialised = TRUE;
 	unlock();
 }
@@ -4452,8 +4553,11 @@ KVstSequencerAudioProcessorEditor::~KVstSequencerAudioProcessorEditor()
 {
 	MARK();
 
+	KEditorScope scope(ctx.get());
+
 	lock(FALSE);
 	initialised = FALSE;
+	kVstActiveState->editor = NULL;
 	application.kVstSequencerAudioProcessorEditor = NULL;
 	unlock();
 
@@ -4468,6 +4572,7 @@ void KVstSequencerAudioProcessorEditor::paint (Graphics& g)
 {
 	MARK();
 
+	KEditorScope scope(ctx.get());
 	g.fillAll(KTheme::bgCanvas);
 }
 
@@ -4475,6 +4580,7 @@ void KVstSequencerAudioProcessorEditor::resized()
 {
 	MARK();
 
+	KEditorScope scope(ctx.get());
 	if ((application.kVstSequencerAudioProcessorEditor != NULL) &&
 	  (application.compositeComponent != NULL)) {
 		layout(application.kVstSequencerAudioProcessorEditor,
