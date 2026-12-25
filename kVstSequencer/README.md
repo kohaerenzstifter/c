@@ -6,11 +6,11 @@ As a Linux user, I soon found myself searching for (Linux-compatible) step seque
 - **Hierarchical pattern tree**: Organise patterns into parent/child trees (`Note`, `Controller`, and `Dummy` patterns) so rhythmic variations and controller automation stay tightly locked to a shared groove.
 - **TB-303 style Slide, Tied Notes & Accent**: Per-step `SLIDE` produces overlapping legato notes for pitch glides, seamless tied notes on repeated pitches, or full-gate notes before rests; configurable velocity presets emulate accents.
 - **MIDI CC sequencing**: Sequence MIDI controller (CC) automation on any MIDI channel (`1–16`) and CC number (`1–127`), complete with a `Trigger` button for auditioning and DAW MIDI-learn.
-- **Per-pattern Shuffle (Swing)**: Delay offbeat 8th notes from `0%` (straight) to `100%` (triplet swing), either independently per pattern or inherited from its parent.
-- **Live Mode & 12 Pattern Banks**: Store up to 12 complete pattern trees in banks (`c0`–`b0`) and switch between them live via incoming MIDI notes, with incoming note velocity scaling the output velocity in real time.
-- **Flexible resolution & length**: Up to `512` bars per pattern and power-of-two step resolutions up to `16384` steps/bar (Note) or `131072` steps/bar (Controller/Dummy), with a scrollable step grid, beat shading, and live playback marker.
-- **Smart randomisation & locking**: Randomise the current bar with configurable step density (`0–100%`) and octave range while respecting per-step locks, slide locks, and parent/child constraints.
-- **Pattern shifting & persistence**: Rotate patterns (and all child patterns proportionally) left or right, export/import pattern trees as `.ksq` files, and automatically save/restore the entire state (including all 12 banks and Live Mode) with your DAW project.
+- **Per-pattern Shuffle (Swing)**: Bipolar swing from `-100%` (pushing offbeats forward) to `+100%` (triplet swing) at selectable `1/16` or `1/8` rates with sample-accurate MIDI timing, either independently per pattern or inherited from its parent.
+- **Live Mode & 60 Pattern Banks**: Store up to 60 complete pattern trees across 5 octaves (`C-2`–`B+2`, MIDI `0–59`) via an interactive scrollable piano-roll selector, and switch between them live via incoming MIDI notes, with incoming note velocity scaling the output velocity in real time.
+- **Flexible resolution & length**: Up to `512` bars per pattern and power-of-two step resolutions up to `16384` steps/bar (Note) or `131072` steps/bar (Controller/Dummy), with a scrollable step grid, beat shading, and a colour-highlighted playback step column.
+- **Batch transposition & smart randomisation**: Transpose all note values in a pattern up or down by octaves (`-1 Oct` / `+1 Oct`) or semitones (`-1 Semi` / `+1 Semi`) in one click, and randomise the current bar with a configurable step density (`0–100%`) slider and octave range while respecting per-step locks, slide locks, and parent/child constraints.
+- **Pattern shifting & persistence**: Rotate patterns (and all child patterns proportionally) left or right, export/import pattern trees as `.ksq` files, and automatically save/restore the entire state (including all 60 banks and Live Mode) with your DAW project.
 
 # How to build
 kVstSequencer is a self-contained **cross-platform** plugin for **Linux (VST3)**, **Windows (VST3)**, and **macOS (VST3 & AU)** built with [JUCE](https://juce.com/ "JUCE") and CMake (no legacy Steinberg VST2 SDK, no GLib, and no external `libkohaerenzstiftung` required). By default, CMake automatically fetches upstream JUCE 8.0.12 so that image codecs (`libjpeg`/`libpng`) and the VST3 SDK are built in—ensuring compatibility across native DAWs and sandboxed Flatpak DAWs (such as the Bitwig Studio Flatpak).
@@ -237,67 +237,71 @@ And by the way: the root pattern (`<TOP>`) is simply a `Dummy` pattern with 1 ba
 5. If you ever want to detach a child pattern from its parent's step restrictions, open that child pattern and click **`Promote`** to move it directly under `<TOP>`.
 
 ## Shuffle (Swing) & Parent Inheritance
-kVstSequencer supports per-pattern shuffle (swing) from `0%` (straight) to `100%` (triplet swing):
+kVstSequencer supports sample-accurate, bipolar per-pattern shuffle (swing) from **`-100%`** to **`+100%`** at either **`1/16`** or **`1/8`** swing rate:
 
-- Shuffle delays the offbeat eighth notes (the second half of every beat) toward triplet timing. It takes effect whenever a pattern has at least 8 internal event steps per bar (which is always true for Note patterns and true for Controller patterns with 8 or more steps per bar).
-- **Adjusting Shuffle**: Use the Shuffle spin box (`0–100`) via its **`-`** / **`+`** buttons, or click the number to type a percentage directly.
-- **Inheriting Shuffle from a Parent**: On any non-root pattern, click **`Shuffle with parent`** to link its shuffle percentage to its parent pattern (recursively up the tree). While linked, the spin box displays the inherited value and is disabled. Click **`Unshuffle from parent`** to break the link—the currently inherited value is copied into the pattern as your starting point, and the spin box becomes editable again.
+- **Positive (`+1%` to `+100%`)** delays offbeats toward triplet timing (`66.7% / 33.3%` at `+100%`); **negative (`-1%` to `-100%`)** pulls offbeats forward (`33.3% / 66.7%` at `-100%`); **`0%`** is straight. Both halves of each swing cycle (including slides and note-offs) scale proportionally.
+- **Swing Rate (`1/16` / `1/8`)**: Click the **`1/16`** / **`1/8`** toggle button to switch between classic 16th-note swing (`1/16`, default) and 8th-note swing (`1/8`).
+- **Adjusting Shuffle**: Drag the horizontal Shuffle slider (`-100%` to `+100%`), or double-click it to type a percentage directly.
+- **Inheriting Shuffle from a Parent**: On any non-root pattern, click **`Parent: OFF`** (changes to **`Parent: ON`**) to link its shuffle amount and swing rate to its parent pattern (recursively up the tree). While linked, the slider and rate button display the inherited settings and are disabled. Click **`Parent: ON`** again to unlink—the inherited values are copied into the pattern as your starting point.
 
 ## Live Mode & Pattern Banks (MIDI Triggering)
-Once you have built one or more full pattern arrangements, you can store up to **12** complete pattern trees in banks and trigger them live from a MIDI keyboard or DAW MIDI clip:
+Once you have built one or more full pattern arrangements, you can store up to **60** complete pattern trees in banks across **5 octaves (`C-2` to `B+2`, MIDI notes `0–59`)** and trigger them live from a MIDI keyboard or DAW MIDI clip:
 
 1. **Assign a pattern tree to a bank**:
    - Return to the root level by clicking **`Top!`**. At `<TOP>`, the top-left buttons change to **`Go Live!`** and **`Assign ...`**.
-   - Click **`Assign ...`** to open the 12-bank dialog, mapped chromatically to MIDI notes **`c0`** through **`b0`** (MIDI note numbers `24`–`35`).
-   - Click **`Place`** (or **`Replace`** if the slot is already occupied) next to a note to clone your current `<TOP>` pattern tree (including all children, values, velocities, and shuffle settings) into that bank.
-   - Repeat as needed for other variations (e.g. intro on `c0`, main groove on `c#0`, fill on `d0`).
+   - Click **`Assign ...`** to open the scrollable **5-octave Piano-Roll** dialog (`C-2` at the bottom up to `B+2` at the top, centred around `C0`).
+   - Click any piano key to clone your current `<TOP>` pattern tree (including all children, values, velocities, and shuffle settings) into that bank (or replace an existing assignment). Occupied keys show an indicator dot and the pattern's name.
+   - Repeat as needed for other variations (e.g. intro on `C0`, main groove on `C#0`, fill on `D0`).
 2. **Enter Live Mode**:
    - At `<TOP>`, click **`Go Live!`** (enabled once at least one bank is occupied).
    - Editing buttons are disabled while in Live Mode, and the second button becomes **`Go Unlive and Edit ...`**.
 3. **Trigger banks via MIDI**:
-   - Route MIDI notes `c0`–`b0` (MIDI notes `24`–`35`) into the kVstSequencer track while the DAW transport is playing.
+   - Route MIDI notes `C-2`–`B+2` (MIDI notes `0–59`) into the kVstSequencer track while the DAW transport is playing.
    - Pressing and holding a note activates the corresponding bank immediately (sending All Notes Off whenever the active bank changes).
    - **Note stack**: Up to 20 simultaneously held trigger notes are tracked—the most recently pressed note plays, releasing it reverts to the previously held note's bank, and releasing all notes stops output.
    - **Live Velocity Scaling**: The velocity of the incoming trigger Note-On scales the output velocity of all Note patterns in real time (`outputVelocity = (triggerVelocity * stepVelocity) / 127`).
 4. **Return to Edit Mode**:
-   - Click **`Go Unlive and Edit ...`** and click **`Edit`** next to any occupied bank. That bank is cloned back into the active editor as `<TOP>` (and global velocity scaling resets to `127`).
+   - Click **`Go Unlive and Edit ...`** and click any occupied piano key in the bank piano roll. That bank is cloned back into the active editor as `<TOP>` (and global velocity scaling resets to `127`).
 
 ## Saving, Loading & Project Persistence
 - **`.ksq` Pattern Files**:
   - Click **`Store ...`** to save the currently open pattern and its entire child subtree to a `.ksq` file (the `.ksq` extension is appended automatically).
   - Click **`Load ...`** to load a `.ksq` file into `<TOP>`. If the saved file was exported from `<TOP>` (a 1-step active dummy root), its children are merged directly into the current `<TOP>` pattern rather than creating an extra dummy layer.
 - **DAW Project State**:
-  - Saving your DAW project automatically persists your active pattern tree, Live Mode state, and all 12 pattern banks.
+  - Saving your DAW project automatically persists your active pattern tree, Live Mode state, and all 60 pattern banks.
 
 # UI & Controls Reference
 
+## Status Header Bar
+Displays the active pattern path from `<TOP>`, a colour-coded type badge (**`NOTE`**, **`CC`**, **`DUMMY`**, **`ROOT`**, or **`LIVE MODE`**), MIDI channel (and CC number for Controller patterns), current bar / total bars, steps per bar, and active swing percentage & rate.
+
 ## Top Control Row
 - **`Parent!`** *(or **`Go Live!`** at `<TOP>`)*: Moves one level up to the parent pattern. At `<TOP>`, switches into Live Mode (enabled when at least one bank is populated).
-- **`Top!`** *(or **`Assign ...`** at `<TOP>`, or **`Go Unlive and Edit ...`** in Live Mode)*: Jumps straight to `<TOP>`. At `<TOP>`, opens the 12-bank assignment dialog. In Live Mode, opens the banks dialog to pick a bank to edit.
+- **`Top!`** *(or **`Assign ...`** at `<TOP>`, or **`Go Unlive and Edit ...`** in Live Mode)*: Jumps straight to `<TOP>`. At `<TOP>`, opens the 60-bank piano-roll assignment dialog. In Live Mode, opens the piano-roll dialog to pick an occupied bank to edit.
 - **`Promote`**: Moves the current pattern directly under `<TOP>`, removing any step restrictions imposed by its previous parent. Disabled if the pattern is already a direct child of `<TOP>`.
-- **`Load ...` / `Store ...`**: Load or save pattern trees as `.ksq` files.
+- **`Load ...` / `Store ...`**: Load or save pattern trees as `.ksq` files via asynchronous file dialogs.
 - **`Bars ...`**: Sets the number of bars (`1` to `512`, in multiples of the parent's bar count). Disabled while the pattern has children. Increasing bars repeats existing bars into the new ones.
 - **`Steps per Bar ...`**: Sets the step resolution (power-of-two multiples of the parent's steps per bar, up to `16384` for Note patterns and `131072` for Controller/Dummy patterns). Disabled while the pattern has children. Increasing resolution expands existing steps across the new subdivisions; decreasing downsamples them.
-- **`Shuffle with parent` / `Unshuffle from parent` & Shuffle `0–100`**: Toggles shuffle inheritance from the parent pattern and adjusts this pattern's swing percentage (`0–100`).
+- **`Parent: ON/OFF`**, **`1/16` / `1/8`**, & **Shuffle `-100%`–`+100%` Slider**: Toggles shuffle inheritance from the parent pattern, selects `1/16` or `1/8` swing rate, and adjusts this pattern's bipolar swing percentage.
 
 ## Second Control Row
-- **`Children ...`**: Opens the child pattern list (`Enter`, `Delete` when childless, `Add`).
-- **`Siblings ...`**: Opens the sibling pattern list (other children of the current pattern's parent) to quickly switch between parallel tracks or add/delete siblings.
+- **`Children ...`**: Opens the scrollable child pattern list (`Enter`, `Delete` when childless, `+ Add`).
+- **`Siblings ...`**: Opens the scrollable sibling pattern list (other children of the current pattern's parent) to quickly switch between parallel tracks or add/delete siblings.
 - **`Previous` / `Next`**: Navigates between bars in multi-bar patterns.
-- **`Values ...`**: Opens the values dialog for `Note` or `Controller` patterns (`Edit`, `Delete`, `Add`). Values currently assigned to any step have their `Delete` button disabled; editing a value updates all steps using it immediately.
+- **`Values ...`**: Opens the scrollable values dialog for `Note` or `Controller` patterns (`Edit`, `Delete`, `+ Add`). Values currently assigned to any step have their `Delete` button disabled; editing a value updates all steps using it immediately.
+  - **Batch Transposition** *(Note patterns only)*: Use **`-1 Oct`**, **`-1 Semi`**, **`+1 Semi`**, and **`+1 Oct`** at the bottom of the Note Values dialog to transpose all defined note values together across the entire pattern (standard auto-generated note names update automatically while custom names are preserved).
   - **Note Value Setup**: Configure an optional **name** (auto-named e.g. `c# 2` if blank), pitch (**`c`–`b`** and **`sharp`** where applicable), and **octave** (`-2` to `8`, where `c 0` = MIDI note `24`; resulting MIDI pitches are clamped to `0–127`). Use **`Don't Randomise`** to keep the note name fixed while randomising only the octave, adjust **`Octave Random Range`** (`1`–`11`, default `3`; `1` disables octave randomisation), and click **`Random`** to roll a random note within those bounds.
   - **Controller Value Setup**: Configure an optional **name**, **controller value** (`0–127`), click **`Trigger`** to send the CC immediately, or click **`Random`** to pick a random value `0–127`.
-- **`Velocities ...`** *(Note patterns only)*: Opens the velocity presets dialog (`0–127`, custom name, `Random`, `Edit`, `Delete` when unused). Editing a velocity updates all steps using it immediately.
-- **`Randomise!` & Probability `0–100`**: Randomises the **currently displayed bar** using the probability percentage (`0–100`, default `50`) for how likely each unlocked step is to be active. Respects step locks, slide locks, parent restrictions, and child requirements. Unlocked active note steps (except the last step) have a 50% chance of receiving `SLIDE`.
+- **`Velocities ...`** *(Note patterns only)*: Opens the scrollable velocity presets dialog (`0–127`, custom name, `Random`, `Edit`, `Delete` when unused). Editing a velocity updates all steps using it immediately.
+- **`Randomise!` & Probability `0–100%` Slider**: Randomises the **currently displayed bar** using the horizontal probability slider (`0–100%`, default `50%`) for how likely each unlocked step is to be active. Respects step locks, slide locks, parent restrictions, and child requirements. Unlocked active note steps (except the last step) have a 50% chance of receiving `SLIDE`.
 
 ## Step Grid
 When a pattern has more than 16 steps per bar, the step grid becomes horizontally scrollable. Each step column contains (from top to bottom):
-1. **Step number header**: Shaded according to rhythmic subdivision (bar/beat/sub-beat boundaries) for easy visual orientation.
-2. **Playback indicator**: Displays **`X`** on the step currently being played by the DAW transport.
-3. **`LOCK` / `!LOCK`**: Manually locks or unlocks a step so clicking it or pressing `Randomise!` cannot change it. The button is disabled when a step is locked by hierarchy rules (inactive parent step, or required by an active child step when fewer than 2 value/velocity choices exist).
-4. **Step button**: Click to cycle through the pattern's values (and value × velocity combinations for Note patterns) plus off/unset. Active steps are shaded according to their velocity (Note) or CC value (Controller).
-5. **`SLIDE` / `!SLIDE`** *(Note patterns only)*: Toggles slide/tie/full-gate on the step (disabled on unset steps, slide-locked steps, and the final step of the pattern).
-6. **Slide `LOCK` / `!LOCK`** *(Note patterns only)*: Locks only the step's slide state (also respected by `Randomise!`).
+1. **Step number header & playhead indicator**: Shaded according to rhythmic subdivision (bar/beat/sub-beat boundaries) with a status LED. During playback, the active step column, header, and step pad light up in orange (following the pattern's active shuffle timing).
+2. **`lock` / `LOCK`**: Manually locks or unlocks a step so clicking it or pressing `Randomise!` cannot change it. The button is disabled when a step is locked by hierarchy rules (inactive parent step, or required by an active child step when fewer than 2 value/velocity choices exist).
+3. **Step pad button**: Click to cycle through the pattern's values (and value × velocity combinations for Note patterns) plus off/unset. Active steps are colour-coded by type (cyan for Note, purple for Controller, emerald for Dummy) with a bottom meter bar reflecting velocity or CC value.
+4. **`slide` / `SLIDE`** *(Note patterns only)*: Toggles slide/tie/full-gate on the step (disabled on unset steps, slide-locked steps, and the final step of the pattern).
+5. **Slide `lock` / `LOCK`** *(Note patterns only)*: Locks only the step's slide state (also respected by `Randomise!`).
 
 ## Bottom Control Row
 - **`<< SHIFT` / `SHIFT >>`**: Rotates all steps in the current pattern one step to the left or right (wrapping around) and proportionally shifts all child patterns along with it. Disabled if the pattern has fewer than 2 steps or if any step is locked by its parent.
