@@ -14,10 +14,8 @@
 #include "PluginEditor.h"
 #include "kVstSequencer.h"
 
+#include <cmath>
 #include <stdexcept>
-
-#define MILLION (1000000)
-
 
 static CriticalSection *criticalSection = NULL;
 
@@ -25,11 +23,8 @@ void lock(gboolean deleteShuffled)
 {
 	MARK();
 
+	ignoreUnused(deleteShuffled);
 	criticalSection->enter();
-
-	if (deleteShuffled) {
-		g_slist_free_full((GSList *) shuffledEvents.value, free); shuffledEvents.value = NULL;
-	}
 }
 
 void unlock(void)
@@ -41,17 +36,91 @@ void unlock(void)
 
 static KVstSequencerAudioProcessorEditor
   *kVstSequencerAudioProcessorEditor = NULL;
-static uint64_t nextEventStep = 0;
+static double lastBlockEndPpq = -1.0;
+static double playbackSampleRate = 48000.0;
 static gboolean isPlaying = FALSE;
 static gboolean initialised = FALSE;
 
 #define RESET_PATTERN() \
   do { \
-	nextEventStep = 0; \
+	lastBlockEndPpq = -1.0; \
   } while (FALSE);
 
+int8_t getShuffle(pattern_t *pattern)
+{
+	while ((pattern != NULL) && SHUFFLING_WITH_PARENT(pattern) && (PARENT(pattern) != NULL)) {
+		pattern = PARENT(pattern);
+	}
+	return (pattern != NULL) ? SHUFFLE(pattern) : 0;
+}
+
+uint8_t getShuffleRate(pattern_t *pattern)
+{
+	while ((pattern != NULL) && SHUFFLING_WITH_PARENT(pattern) && (PARENT(pattern) != NULL)) {
+		pattern = PARENT(pattern);
+	}
+	return (pattern != NULL) ? SHUFFLE_RATE(pattern) : SHUFFLE_RATE_16TH;
+}
+
+static double getShuffleCycleBeats(uint8_t shuffleRate)
+{
+	return (shuffleRate == SHUFFLE_RATE_8TH) ? 1.0 : 0.5;
+}
+
+static double getShuffleMidpoint(int8_t shufflePct)
+{
+	const double s = (double) jlimit(-100, 100, (int) shufflePct) / 100.0;
+	return 0.5 + s * (1.0 / 6.0);
+}
+
+/* Maps real DAW PPQ -> warped pattern (musical) PPQ for bipolar swing (-100..+100%). */
+double warpPpqForShuffle(double ppq, int8_t shufflePct, uint8_t shuffleRate)
+{
+	if ((shufflePct == 0) || (ppq < 0.0)) {
+		return ppq;
+	}
+
+	const double cycleBeats = getShuffleCycleBeats(shuffleRate);
+	const double m = getShuffleMidpoint(shufflePct);
+	const double cycles = ppq / cycleBeats;
+	const double cycleIdx = std::floor(cycles);
+	const double u = cycles - cycleIdx;
+
+	double v = 0.0;
+	if (u < m) {
+		v = (u / m) * 0.5;
+	} else {
+		v = 0.5 + ((u - m) / (1.0 - m)) * 0.5;
+	}
+
+	return (cycleIdx + v) * cycleBeats;
+}
+
+/* Inverse mapping: musical PPQ -> real DAW PPQ for sample-accurate event placement. */
+static double unwarpPpqForShuffle(double musicalPpq, int8_t shufflePct, uint8_t shuffleRate)
+{
+	if ((shufflePct == 0) || (musicalPpq < 0.0)) {
+		return musicalPpq;
+	}
+
+	const double cycleBeats = getShuffleCycleBeats(shuffleRate);
+	const double m = getShuffleMidpoint(shufflePct);
+	const double cycles = musicalPpq / cycleBeats;
+	const double cycleIdx = std::floor(cycles);
+	const double v = cycles - cycleIdx;
+
+	double u = 0.0;
+	if (v < 0.5) {
+		u = (v / 0.5) * m;
+	} else {
+		u = m + ((v - 0.5) / 0.5) * (1.0 - m);
+	}
+
+	return (cycleIdx + u) * cycleBeats;
+}
+
 static void doPerformNoteEventStep(noteEventStep_t *noteEventStep,
-  MidiBuffer& midiBuffer, int32_t *position, uint8_t channel)
+  MidiBuffer& midiBuffer, int sampleOffset, uint8_t channel)
 {
 	MARK();
 
@@ -60,7 +129,7 @@ static void doPerformNoteEventStep(noteEventStep_t *noteEventStep,
 			MidiMessage off =
 			  MidiMessage::noteOff(channel,
 			  MIDI_PITCH(noteEventStep->offNoteEvent));
-			midiBuffer.addEvent(off, (*position)++);
+			midiBuffer.addEvent(off, sampleOffset);
 		} else {
 			noteEvent_t *noteEvent =
 			  (noteEvent_t *) noteEventStep->offNoteEvent;
@@ -80,7 +149,7 @@ static void doPerformNoteEventStep(noteEventStep_t *noteEventStep,
 		MidiMessage on =
 		  MidiMessage::noteOn(channel, MIDI_PITCH(noteEventStep->onNoteEvent),
 		    ((juce::uint8) ((velocity * noteEventStep->onNoteEvent->on.velocity) / 127)));
-		midiBuffer.addEvent(on, (*position)++);
+		midiBuffer.addEvent(on, sampleOffset);
 		if (offNoteEvent->off.noteOffLink == NULL) {
 			notesOff.value = offNoteEvent->off.noteOffLink =
 			  g_slist_prepend(((GSList *) notesOff.value), offNoteEvent);
@@ -88,223 +157,87 @@ static void doPerformNoteEventStep(noteEventStep_t *noteEventStep,
 	}
 }
 
-static gint compareShuffled(gconstpointer a, gconstpointer b)
-{
-	shuffled_t *first = (shuffled_t *) a;
-	shuffled_t *second = (shuffled_t *) b;
-
-	gint result = (first->ppqPosition < second->ppqPosition) ? -1 :
-	  (second->ppqPosition < first->ppqPosition) ? 1 : 0;
-
-	return result;
-}
-
-static void schedule(shuffled_t *shuffled)
-{
-	MARK();
-
-	shuffledEvents.value = g_slist_insert_sorted(((GSList *)
-	  shuffledEvents.value), shuffled, compareShuffled);
-}
-
-static shuffled_t *getShuffled(uint8_t channel, double ppqPosition,
-  noteOrControllerType_t noteOrControllerType)
-{
-	MARK();
-
-	shuffled_t *result = (shuffled_t *) calloc(1, sizeof(shuffled_t));
-
-	result->channel = channel;
-	result->ppqPosition = ppqPosition;
-	result->noteOrControllerType = noteOrControllerType;
-
-	return result;
-}
-
-static shuffled_t *getShuffledNote(noteEventStep_t *noteEventStep, uint8_t channel,
-  double ppqPosition)
-{
-	MARK();
-
-	shuffled_t *result = getShuffled(channel, ppqPosition, noteOrControllerTypeNote);
-
-	result->noteType.noteEventStep = noteEventStep;
-
-	return result;
-}
-
-static void scheduleNoteEvent(noteEventStep_t *noteEventStep, uint8_t channel,
-  double ppqPosition)
-{
-	MARK();
-
-	shuffled_t *shuffled = getShuffledNote(noteEventStep, channel, ppqPosition);
-
-	schedule(shuffled);
-}
-
-static void performNoteEventStep(noteEventStep_t *noteEventStep,
-  MidiBuffer& midiBuffer, int32_t *position, uint8_t channel, double ppqPosition)
-{
-	MARK();
-
-	if (ppqPosition < 0) {
-		doPerformNoteEventStep(noteEventStep, midiBuffer, position, channel);
-	} else {
-		scheduleNoteEvent(noteEventStep, channel, ppqPosition);
-	}
-}
-
 static void doPerformControllerEventStep(pattern_t *pattern,
   controllerEventStep_t *controllerEventStep,
-  MidiBuffer& midiBuffer, int32_t *position, uint8_t channel)
-{
-	MARK();
-
-	midiBuffer.addEvent(MidiMessage::controllerEvent(channel,
-	  pattern->controller.parameter,
-	  controllerEventStep->controllerValue->value), (*position)++);
-}
-
-static shuffled_t* getShuffledController(pattern_t *pattern,
-  controllerEventStep_t *controllerEventStep, uint8_t channel,
-  double ppqPosition)
-{
-	MARK();
-
-	shuffled_t *result = getShuffled(channel, ppqPosition, noteOrControllerTypeController);
-
-	result->controllerType.pattern = pattern;
-	result->controllerType.controllerEventStep = controllerEventStep;
-
-	return result;
-}
-
-static void scheduleControllerEvent(pattern_t *pattern,
-  controllerEventStep_t *controllerEventStep, uint8_t channel,
-  double ppqPosition)
-{
-	MARK();
-
-	shuffled_t *shuffled = getShuffledController(pattern, controllerEventStep,
-	  channel, ppqPosition);
-	
-	schedule(shuffled);
-}
-
-static void performControllerEventStep(pattern_t *pattern,
-  controllerEventStep_t *controllerEventStep,
-  MidiBuffer& midiBuffer, int32_t *position, uint8_t channel,
-  double ppqPosition)
+  MidiBuffer& midiBuffer, int sampleOffset, uint8_t channel)
 {
 	MARK();
 
 	if (controllerEventStep->controllerValue == NULL) {
-		goto finish;
+		return;
 	}
 
-	if (ppqPosition < 0) {
-		doPerformControllerEventStep(pattern, controllerEventStep,
-		  midiBuffer, position, channel);
-	} else {
-		scheduleControllerEvent(pattern, controllerEventStep,
-		  channel, ppqPosition);
-	}
-
-finish:
-	return;
+	midiBuffer.addEvent(MidiMessage::controllerEvent(channel,
+	  pattern->controller.parameter,
+	  controllerEventStep->controllerValue->value), sampleOffset);
 }
 
-static void doPerformShuffled(shuffled_t *shuffled, MidiBuffer& midiBuffer,
-  int32_t *position)
-{
-	if (shuffled->noteOrControllerType == noteOrControllerTypeController) {
-		doPerformControllerEventStep(shuffled->controllerType.pattern,
-		  shuffled->controllerType.controllerEventStep, midiBuffer,
-		    position, shuffled->channel);
-	} else {
-		doPerformNoteEventStep(shuffled->noteType.noteEventStep,
-		  midiBuffer, position, shuffled->channel);
-	}
-}
-
-#define UNSHUFFLED_QUAVER_DURATION (((double) 1) / ((double) 2))
-#define FULLY_SHUFFLED_QUAVER_DURATION (((double) 1) / ((double) 3))
-
-static void performStep(pattern_t *pattern, uint64_t eventStep,
-  MidiBuffer& midiBuffer, int32_t *position)
+static void performPatternRange(pattern_t *pattern,
+  double intervalStartPpq, double intervalEndPpq,
+  double blockStartPpq, double beatsPerSample, int numSamples,
+  int32_t timeSigNumerator, MidiBuffer& midiBuffer)
 {
 	MARK();
 
-	uint32_t factor = 0;
-	uint32_t numberOfEventSteps = 0;
-	uint32_t idx = 0;
-	GSList *cur = NULL;
-	uint32_t userStepsPerBar = 0;
-	uint32_t eventStepsPerBar = 0;
-	double ppqPosition = -1;
-	uint32_t shufflePercentage = 0;
-
-	for (cur = (GSList *) pattern->children; cur != NULL;
+	for (GSList *cur = (GSList *) pattern->children; cur != NULL;
 	  cur = g_slist_next(cur)) {
-		pattern_t *pattern = (pattern_t *) cur->data;
-		performStep(pattern, eventStep, midiBuffer, position);
+		performPatternRange((pattern_t *) cur->data,
+		  intervalStartPpq, intervalEndPpq,
+		  blockStartPpq, beatsPerSample, numSamples,
+		  timeSigNumerator, midiBuffer);
 	}
 
-	if (IS_ROOT(pattern)) {
-		goto finish;
+	if (IS_ROOT(pattern) || IS_DUMMY(pattern)) {
+		return;
 	}
 
-	if (IS_DUMMY(pattern)) {
-		goto finish;
+	const uint32_t userStepsPerBar = NR_USERSTEPS_PER_BAR(pattern);
+	const uint32_t eventStepsPerBar =
+	  userStepsPerBar * (uint32_t) EVENTSTEPS_PER_USERSTEP(TYPE(pattern));
+	const uint32_t numberOfEventSteps = eventStepsPerBar * NR_BARS(pattern);
+
+	if ((eventStepsPerBar == 0) || (numberOfEventSteps == 0)) {
+		return;
 	}
 
-	userStepsPerBar = NR_USERSTEPS_PER_BAR(pattern);
-	eventStepsPerBar =
-	  (userStepsPerBar * (EVENTSTEPS_PER_USERSTEP(TYPE(pattern))));
+	const int8_t shufflePct = ACTUAL_SHUFFLE(pattern);
+	const uint8_t shuffleRate = ACTUAL_SHUFFLE_RATE(pattern);
+	const double eventStepsPerBeat =
+	  (double) eventStepsPerBar / (double) timeSigNumerator;
 
-	factor = MAX_EVENTSTEPS_PER_BAR / eventStepsPerBar;
+	const double musStart = warpPpqForShuffle(intervalStartPpq, shufflePct, shuffleRate);
+	const double musEnd   = warpPpqForShuffle(intervalEndPpq,   shufflePct, shuffleRate);
 
-	if ((eventStep % factor) != 0) {
-		goto finish;
+	int64_t kStart = (int64_t) std::ceil(musStart * eventStepsPerBeat - 1e-9);
+	int64_t kEnd   = (int64_t) std::ceil(musEnd   * eventStepsPerBeat - 1e-9);
+
+	if (kStart < 0) {
+		kStart = 0;
+	}
+	if ((kEnd - kStart) > (int64_t) eventStepsPerBar) {
+		kStart = kEnd - (int64_t) eventStepsPerBar;
 	}
 
-	numberOfEventSteps = eventStepsPerBar * NR_BARS(pattern);
-	idx = (eventStep / factor) % numberOfEventSteps;
+	const int maxSampleOffset = jmax(0, numSamples - 1);
 
-	if (((shufflePercentage = ACTUAL_SHUFFLE(pattern)) > 0)&&(eventStepsPerBar > 7)) {
-		ppqPosition = (((double) eventStep) / ((double) MAX_EVENTSTEPS_PER_BEAT));
-		eventStep /= factor;
+	for (int64_t k = kStart; k < kEnd; k++) {
+		const uint32_t idx = (uint32_t) ((uint64_t) k % numberOfEventSteps);
+		const double eventMusPpq = (double) k / eventStepsPerBeat;
+		const double eventRealPpq = unwarpPpqForShuffle(eventMusPpq, shufflePct, shuffleRate);
+		int sampleOffset = 0;
+		if (beatsPerSample > 0.0) {
+			sampleOffset = (int) std::llround((eventRealPpq - blockStartPpq) / beatsPerSample);
+			sampleOffset = jlimit(0, maxSampleOffset, sampleOffset);
+		}
 
-		uint32_t eventStepsPerBeat = (eventStepsPerBar >> 2);
-		uint32_t eventStepsPerQuaver = (eventStepsPerBeat >> 1);
-		uint32_t eventStepInBeat = (uint32_t) (eventStep % eventStepsPerBeat);
-
-		gboolean shuffle = (eventStepInBeat >= (eventStepsPerBeat >> 1));
-
-		if (shuffle) {
-			double doubleFactor = ((double) shufflePercentage) / ((double) 100);
-			double quaverDuration = ((double) UNSHUFFLED_QUAVER_DURATION) - doubleFactor * (((double) UNSHUFFLED_QUAVER_DURATION) - ((double) FULLY_SHUFFLED_QUAVER_DURATION));
-
-			double offsetFromQuaverStart =
-			  (((double) (eventStep % eventStepsPerQuaver)) /
-			  ((double) eventStepsPerQuaver)) * quaverDuration;
-			
-			double quaverDelay = ((double) UNSHUFFLED_QUAVER_DURATION) - quaverDuration;
-
-			ppqPosition += quaverDelay + offsetFromQuaverStart;
+		if (IS_NOTE(pattern)) {
+			doPerformNoteEventStep(((noteEventStep_t *) EVENTSTEP_AT(pattern, idx)),
+			  midiBuffer, sampleOffset, CHANNEL(pattern));
+		} else {
+			doPerformControllerEventStep(pattern, ((controllerEventStep_t *)
+			  EVENTSTEP_AT(pattern, idx)), midiBuffer, sampleOffset, CHANNEL(pattern));
 		}
 	}
-
-	if (IS_NOTE(pattern)) {
-		performNoteEventStep(((noteEventStep_t *) EVENTSTEP_AT(pattern, idx)),
-		  midiBuffer, position, CHANNEL(pattern), ppqPosition);
-	} else {
-		performControllerEventStep(pattern, ((controllerEventStep_t *)
-		  EVENTSTEP_AT(pattern, idx)), midiBuffer, position, CHANNEL(pattern), ppqPosition);
-	}
-finish:
-	return;
 }
 
 static int32_t nextPressedIdx = 0;
@@ -380,7 +313,7 @@ static gboolean setRoot(MidiBuffer& midiBuffer)
 	patterns.root = NULL;
 
 	if (nextPressedIdx > 0) {
-		int32_t idx = pressed[(nextPressedIdx - 1)] - notes[0].midiValue;
+		int32_t idx = pressed[(nextPressedIdx - 1)] - BANK_BASE_MIDI;
 
 		if ((idx >= 0) && (((size_t) idx) < ARRAY_SIZE(banks))) {
 			patterns.root = banks[idx];
@@ -390,24 +323,12 @@ static gboolean setRoot(MidiBuffer& midiBuffer)
 	return (root != patterns.root);
 }
 
-static void performShuffled(double ppqPosition, MidiBuffer& midiBuffer, int32_t *position)
-{
-	for (volatile GSList *cur = shuffledEvents.value; cur != NULL; cur = shuffledEvents.value) {
-		shuffled_t *shuffled = (shuffled_t *) cur->data;
-		if (shuffled->ppqPosition > ppqPosition) {
-			break;
-		}
-		doPerformShuffled(shuffled, midiBuffer, position);
-		shuffledEvents.value = g_slist_delete_link(((GSList *) shuffledEvents.value),
-		  ((GSList *) shuffledEvents.value));
-		free(shuffled);
-	}
-}
-
 typedef struct {
 	gboolean isPlaying;
 	double ppqPosition;
+	double bpm;
 	int32_t timeSigNumerator;
+	int numSamples;
 } playbackPosition_t;
 
 static void process(
@@ -421,13 +342,12 @@ static void process(
 	gboolean stopped = FALSE;
 	gboolean locked = FALSE;
 	volatile GSList *cur = NULL;
-	int32_t position = 0;
-	int32_t stepToSignal = -1;
-	uint64_t atMicrotick = 0;
 	int32_t timeSigNumerator = (currentPositionInfo->timeSigNumerator > 0) ?
 	  currentPositionInfo->timeSigNumerator : BEATS_PER_BAR;
-	double millionTimesNumerator =
-	  (((double) MILLION) * ((double) timeSigNumerator));
+	const double bpm = (currentPositionInfo->bpm > 0.0) ? currentPositionInfo->bpm : 120.0;
+	const double sampleRate = (playbackSampleRate > 0.0) ? playbackSampleRate : 48000.0;
+	const int numSamples = jmax(1, currentPositionInfo->numSamples);
+	const double beatsPerSample = (bpm / 60.0) / sampleRate;
 
 	lock(FALSE);
 	locked = TRUE;
@@ -469,7 +389,7 @@ static void process(
 		}
 
 		free(midiMessage); midiMessage = NULL;
-		midiBuffer.addEvent(mm, position++);
+		midiBuffer.addEvent(mm, 0);
 	}
 	g_slist_free((GSList *) midiMessages); midiMessages = NULL;
 
@@ -478,36 +398,47 @@ static void process(
 	}
 
 	{
-		double rawMicrotick =
-		  (((double) currentPositionInfo->ppqPosition) * MILLION)
-		  * (((double) MAX_EVENTSTEPS_PER_BAR) / millionTimesNumerator);
-		if ((!(rawMicrotick >= 0.0)) || (rawMicrotick >= 1e18)) {
+		const double blockStartPpq = currentPositionInfo->ppqPosition;
+		if ((!(blockStartPpq >= 0.0)) || (blockStartPpq >= 1e12)) {
 			stopped = TRUE;
 			goto finish;
 		}
-		atMicrotick = (uint64_t) rawMicrotick;
-	}
-	if ((!isPlaying) || (nextEventStep > (atMicrotick + 1)) ||
-	  ((atMicrotick > nextEventStep) && ((atMicrotick - nextEventStep) > MAX_EVENTSTEPS_PER_BAR))) {
-		if (isPlaying) {
-			terror(allNotesOff(e))
-		}
-		nextEventStep = atMicrotick;
-	}
 
-	while (atMicrotick >= nextEventStep) {
-		if (patterns.root != NULL) {
-			performStep(((pattern_t *) patterns.root), nextEventStep,
-			  midiBuffer, &position);
+		double blockEndPpq = blockStartPpq + ((double) numSamples * beatsPerSample);
+		double intervalStartPpq = blockStartPpq;
+
+		if ((!isPlaying) || (lastBlockEndPpq < 0.0) ||
+		  (blockStartPpq < (lastBlockEndPpq - 1e-4)) ||
+		  ((blockStartPpq - lastBlockEndPpq) > 0.05)) {
+			if (isPlaying) {
+				terror(allNotesOff(e))
+			}
+			intervalStartPpq = blockStartPpq;
+		} else {
+			intervalStartPpq = lastBlockEndPpq;
+			if (blockEndPpq < intervalStartPpq) {
+				blockEndPpq = intervalStartPpq;
+			}
 		}
-		double ppqPosition = ((double) nextEventStep) / ((double) MAX_EVENTSTEPS_PER_BEAT);
-		performShuffled(ppqPosition, midiBuffer, &position);
-		nextEventStep++;
-	}
-	performShuffled(currentPositionInfo->ppqPosition, midiBuffer, &position);
-	if (nextEventStep > 0) {
-		stepToSignal = (nextEventStep - 1) % (MAX_BARS * MAX_EVENTSTEPS_PER_BAR);
-		guiSignalStep(stepToSignal);
+
+		if (patterns.root != NULL) {
+			performPatternRange(((pattern_t *) patterns.root),
+			  intervalStartPpq, blockEndPpq,
+			  blockStartPpq, beatsPerSample, numSamples,
+			  timeSigNumerator, midiBuffer);
+		}
+
+		lastBlockEndPpq = blockEndPpq;
+
+		{
+			const double normalizedTick =
+			  (blockStartPpq * (double) MAX_EVENTSTEPS_PER_BAR) / (double) timeSigNumerator;
+			if ((normalizedTick >= 0.0) && (normalizedTick < 1e18)) {
+				const int32_t stepToSignal = (int32_t)
+				  ((uint64_t) normalizedTick % (MAX_BARS * MAX_EVENTSTEPS_PER_BAR));
+				guiSignalStep(stepToSignal);
+			}
+		}
 	}
 
 finish:
@@ -587,6 +518,10 @@ static void teardownSynchronisation(void)
 	MARK();
 
 	initialised = FALSE;
+	isPlaying = FALSE;
+	lastBlockEndPpq = -1.0;
+	nextPressedIdx = 0;
+	kVstSequencerAudioProcessorEditor = NULL;
 }
 
 static void teardownPatterns(void)
@@ -597,6 +532,8 @@ static void teardownPatterns(void)
 		freePattern(((pattern_t *) patterns.root));
 	}
 	patterns.root = NULL;
+	live = FALSE;
+	velocity = 127;
 
 	for (uint32_t i = 0; i < ARRAY_SIZE(banks); i++) {
 		if (banks[i] != NULL) {
@@ -607,8 +544,6 @@ static void teardownPatterns(void)
 
 	g_slist_free((GSList *) notesOff.value);
 	notesOff.value = NULL;
-	g_slist_free_full((GSList *) shuffledEvents.value, free);
-	shuffledEvents.value = NULL;
 	g_slist_free_full((GSList *) midiMessages, free);
 	midiMessages = NULL;
 }
@@ -711,8 +646,10 @@ void KVstSequencerAudioProcessor::prepareToPlay (double sampleRate,
 {
 	MARK();
 
-    // Use this method as the place to do any pre-playback
-    // initialisation that you need..
+	ignoreUnused(samplesPerBlock);
+	if (sampleRate > 0.0) {
+		playbackSampleRate = sampleRate;
+	}
 }
 
 void KVstSequencerAudioProcessor::releaseResources()
@@ -755,7 +692,7 @@ void KVstSequencerAudioProcessor::processBlock(AudioSampleBuffer& buffer,
 {
 	MARK();
 
-	ignoreUnused(buffer);
+	buffer.clear();
 
 	AudioPlayHead *audioPlayHead = NULL;
 	playbackPosition_t currentPositionInfo;
@@ -775,9 +712,11 @@ void KVstSequencerAudioProcessor::processBlock(AudioSampleBuffer& buffer,
 		}
 		currentPositionInfo.isPlaying = positionInfo->getIsPlaying() ? TRUE : FALSE;
 		currentPositionInfo.ppqPosition = positionInfo->getPpqPosition().orFallback(-1.0);
+		currentPositionInfo.bpm = positionInfo->getBpm().orFallback(120.0);
 		auto timeSig = positionInfo->getTimeSignature();
 		currentPositionInfo.timeSigNumerator =
 		  timeSig.hasValue() ? timeSig->numerator : BEATS_PER_BAR;
+		currentPositionInfo.numSamples = buffer.getNumSamples();
 	}
 
 	terror(process(&currentPositionInfo, mm, e))
@@ -897,6 +836,9 @@ void KVstSequencerAudioProcessor::setStateInformation (const void* data,
 		if (banks[i] != NULL) {
 			freePattern(((pattern_t *) banks[i]));
 			banks[i] = NULL;
+		}
+		if (memoryInputStream->isExhausted()) {
+			continue;
 		}
 		terror(failIfFalse(memoryInputStream->read(&length, sizeof(length))
 		  == sizeof(length)))

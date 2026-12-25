@@ -17,10 +17,323 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-#define WINDOW_WIDTH 800
+#define WINDOW_WIDTH 880
 #define WINDOW_HEIGHT 600
 #define EXTENSION ".ksq"
 #define FILE_PATTERN "*" EXTENSION
+
+namespace KTheme
+{
+	static const Colour bgCanvas      (0xff111419);
+	static const Colour bgHeader      (0xff161a22);
+	static const Colour bgPanel       (0xff191e26);
+	static const Colour bgWell        (0xff13171e);
+	static const Colour borderSubtle  (0xff2a313e);
+	static const Colour borderBright  (0xff3d4759);
+	static const Colour textPrimary   (0xffe8edf5);
+	static const Colour textMuted     (0xff8a95a8);
+	static const Colour textDark      (0xff101318);
+
+	static const Colour playhead      (0xffff7a18);
+	static const Colour playheadGlow  (0xffffa94d);
+	static const Colour playheadTint  (0x30ff7a18);
+
+	static const Colour btnNeutral    (0xff252c37);
+	static const Colour btnNav        (0xff232e40);
+	static const Colour btnLive       (0xffd95f14);
+	static const Colour btnFile       (0xff212630);
+	static const Colour btnStruct     (0xff1c2f38);
+	static const Colour btnValues     (0xff2c233d);
+	static const Colour btnGroove     (0xff36271c);
+	static const Colour btnShift      (0xff1f2633);
+
+	static const Colour stepOff       (0xff1b2029);
+	static const Colour stepNoteLow   (0xff0f4c5c);
+	static const Colour stepNoteHigh  (0xff26d9f2);
+	static const Colour stepCtrlLow   (0xff3e1f70);
+	static const Colour stepCtrlHigh  (0xffdf68ff);
+	static const Colour stepDummyOn   (0xff10a37f);
+
+	static const Colour slideOff      (0xff1a1f28);
+	static const Colour slideOn       (0xffe08a14);
+	static const Colour lockOff       (0xff1a1f28);
+	static const Colour lockOn        (0xffc93636);
+
+	static const Colour badgeNote     (0xff06b6d4);
+	static const Colour badgeCtrl     (0xffa855f7);
+	static const Colour badgeDummy    (0xff10b981);
+}
+
+class KSequencerLookAndFeel : public LookAndFeel_V4
+{
+public:
+	KSequencerLookAndFeel()
+	{
+		setColour(ResizableWindow::backgroundColourId, KTheme::bgCanvas);
+		setColour(DocumentWindow::backgroundColourId, KTheme::bgHeader);
+		setColour(DocumentWindow::textColourId, KTheme::textPrimary);
+		setColour(AlertWindow::backgroundColourId, KTheme::bgPanel);
+		setColour(AlertWindow::textColourId, KTheme::textPrimary);
+		setColour(AlertWindow::outlineColourId, KTheme::borderBright);
+
+		setColour(TextButton::buttonColourId, KTheme::btnNeutral);
+		setColour(TextButton::buttonOnColourId, KTheme::playhead);
+		setColour(TextButton::textColourOffId, KTheme::textPrimary);
+		setColour(TextButton::textColourOnId, KTheme::textDark);
+
+		setColour(ToggleButton::textColourId, KTheme::textPrimary);
+		setColour(ToggleButton::tickColourId, KTheme::playhead);
+		setColour(ToggleButton::tickDisabledColourId, KTheme::borderBright);
+
+		setColour(Label::backgroundColourId, KTheme::bgWell);
+		setColour(Label::textColourId, KTheme::textPrimary);
+		setColour(Label::outlineColourId, KTheme::borderSubtle);
+		setColour(Label::backgroundWhenEditingColourId, KTheme::bgCanvas);
+		setColour(Label::textWhenEditingColourId, KTheme::textPrimary);
+		setColour(Label::outlineWhenEditingColourId, KTheme::playhead);
+
+		setColour(TextEditor::backgroundColourId, KTheme::bgWell);
+		setColour(TextEditor::textColourId, KTheme::textPrimary);
+		setColour(TextEditor::outlineColourId, KTheme::borderSubtle);
+		setColour(TextEditor::focusedOutlineColourId, KTheme::playhead);
+		setColour(TextEditor::highlightColourId, KTheme::playhead.withAlpha(0.35f));
+		setColour(TextEditor::highlightedTextColourId, KTheme::textPrimary);
+
+		setColour(ScrollBar::backgroundColourId, KTheme::bgCanvas);
+		setColour(ScrollBar::thumbColourId, KTheme::borderBright);
+		setColour(ScrollBar::trackColourId, KTheme::bgWell);
+
+		setColour(Slider::backgroundColourId, KTheme::bgWell);
+		setColour(Slider::trackColourId, KTheme::playhead);
+		setColour(Slider::thumbColourId, KTheme::playheadGlow);
+		setColour(Slider::textBoxTextColourId, KTheme::textPrimary);
+		setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
+		setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
+	}
+
+	void drawButtonBackground(Graphics& g, Button& button,
+	  const Colour& backgroundColour, bool shouldDrawButtonAsHighlighted,
+	  bool shouldDrawButtonAsDown) override
+	{
+		auto bounds = button.getLocalBounds().toFloat().reduced(1.5f);
+		const float corner = 4.0f;
+
+		Colour base = backgroundColour;
+		if (!button.isEnabled()) {
+			base = base.withMultipliedSaturation(0.35f).withAlpha(0.42f);
+		} else if (shouldDrawButtonAsDown) {
+			base = base.darker(0.18f);
+		} else if (shouldDrawButtonAsHighlighted) {
+			base = base.brighter(0.14f);
+		}
+
+		ColourGradient grad(base.brighter(0.08f), bounds.getTopLeft(),
+		                    base.darker(0.12f), bounds.getBottomLeft(), false);
+		g.setGradientFill(grad);
+		g.fillRoundedRectangle(bounds, corner);
+
+		Colour border = button.isEnabled()
+		  ? (shouldDrawButtonAsHighlighted ? base.brighter(0.45f) : base.brighter(0.22f))
+		  : KTheme::borderSubtle.withAlpha(0.45f);
+		g.setColour(border);
+		g.drawRoundedRectangle(bounds, corner, 1.0f);
+	}
+
+	void drawButtonText(Graphics& g, TextButton& button,
+	  bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+	{
+		ignoreUnused(shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+
+		const float h = (float) button.getHeight();
+		const float fontSize = jlimit(9.5f, 13.5f, h * 0.42f);
+		g.setFont(Font(FontOptions(fontSize, Font::bold)));
+
+		Colour bg = button.findColour(button.getToggleState()
+		  ? TextButton::buttonOnColourId : TextButton::buttonColourId);
+		Colour textCol = (bg.getPerceivedBrightness() > 0.58f)
+		  ? KTheme::textDark : KTheme::textPrimary;
+
+		if (!button.isEnabled()) {
+			textCol = KTheme::textMuted.withAlpha(0.45f);
+		}
+
+		g.setColour(textCol);
+		auto textBounds = button.getLocalBounds().reduced(3, 1);
+		g.drawFittedText(button.getButtonText(), textBounds,
+		  Justification::centred, 2, 0.78f);
+	}
+
+	void drawToggleButton(Graphics& g, ToggleButton& button,
+	  bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+	{
+		ignoreUnused(shouldDrawButtonAsDown);
+
+		auto bounds = button.getLocalBounds().toFloat().reduced(2.0f);
+		const bool isRadio = (button.getRadioGroupId() != 0);
+		const bool ticked = button.getToggleState();
+		const float alpha = button.isEnabled() ? 1.0f : 0.42f;
+
+		const float boxSize = jlimit(12.0f, 16.0f, bounds.getHeight() * 0.55f);
+		juce::Rectangle<float> box(bounds.getX() + 4.0f,
+		  bounds.getCentreY() - boxSize * 0.5f, boxSize, boxSize);
+
+		g.setColour((ticked ? KTheme::playhead : KTheme::bgWell).withAlpha(alpha));
+		if (isRadio) {
+			g.fillEllipse(box);
+		} else {
+			g.fillRoundedRectangle(box, 3.0f);
+		}
+
+		g.setColour((shouldDrawButtonAsHighlighted ? KTheme::playheadGlow
+		  : (ticked ? KTheme::playheadGlow : KTheme::borderBright)).withAlpha(alpha));
+		if (isRadio) {
+			g.drawEllipse(box, 1.3f);
+			if (ticked) {
+				g.setColour(KTheme::textDark.withAlpha(alpha));
+				g.fillEllipse(box.reduced(boxSize * 0.30f));
+			}
+		} else {
+			g.drawRoundedRectangle(box, 3.0f, 1.3f);
+			if (ticked) {
+				Path tick;
+				tick.startNewSubPath(box.getX() + boxSize * 0.24f, box.getCentreY());
+				tick.lineTo(box.getX() + boxSize * 0.44f, box.getBottom() - boxSize * 0.24f);
+				tick.lineTo(box.getRight() - boxSize * 0.22f, box.getY() + boxSize * 0.26f);
+				g.setColour(KTheme::textDark.withAlpha(alpha));
+				g.strokePath(tick, PathStrokeType(2.0f, PathStrokeType::curved,
+				  PathStrokeType::rounded));
+			}
+		}
+
+		g.setColour(KTheme::textPrimary.withAlpha(alpha));
+		g.setFont(Font(FontOptions(13.0f, Font::plain)));
+		auto textArea = bounds.withLeft(box.getRight() + 7.0f).toNearestInt();
+		g.drawFittedText(button.getButtonText(), textArea,
+		  Justification::centredLeft, 1, 0.85f);
+	}
+
+	void drawScrollbar(Graphics& g, ScrollBar& scrollbar,
+	  int x, int y, int width, int height, bool isScrollbarVertical,
+	  int thumbStartPosition, int thumbSize, bool isMouseOver,
+	  bool isMouseDown) override
+	{
+		ignoreUnused(scrollbar);
+
+		g.setColour(KTheme::bgCanvas);
+		g.fillRect(x, y, width, height);
+
+		if (thumbSize <= 0) {
+			return;
+		}
+
+		juce::Rectangle<float> thumb;
+		if (isScrollbarVertical) {
+			thumb = juce::Rectangle<float>((float) x + 2.0f,
+			  (float) thumbStartPosition + 1.0f,
+			  (float) width - 4.0f, (float) thumbSize - 2.0f);
+		} else {
+			thumb = juce::Rectangle<float>((float) thumbStartPosition + 1.0f,
+			  (float) y + 2.0f,
+			  (float) thumbSize - 2.0f, (float) height - 4.0f);
+		}
+
+		Colour thumbCol = isMouseDown ? KTheme::playhead
+		  : (isMouseOver ? KTheme::borderBright.brighter(0.25f) : KTheme::borderBright);
+		g.setColour(thumbCol);
+		g.fillRoundedRectangle(thumb, 4.0f);
+	}
+
+	void drawLinearSlider(Graphics& g, int x, int y, int width, int height,
+	  float sliderPos, float minSliderPos, float maxSliderPos,
+	  const Slider::SliderStyle style, Slider& slider) override
+	{
+		if (style != Slider::LinearBar) {
+			LookAndFeel_V4::drawLinearSlider(g, x, y, width, height,
+			  sliderPos, minSliderPos, maxSliderPos, style, slider);
+			return;
+		}
+
+		auto bounds = juce::Rectangle<float>((float) x, (float) y,
+		  (float) width, (float) height).reduced(1.5f);
+		const float corner = 4.0f;
+		const float alpha = slider.isEnabled() ? 1.0f : 0.42f;
+
+		g.setColour(KTheme::bgWell.withAlpha(alpha));
+		g.fillRoundedRectangle(bounds, corner);
+
+		const bool isBipolar = (slider.getMinimum() < 0.0) && (slider.getMaximum() > 0.0);
+		if (isBipolar) {
+			const float zeroPos = slider.getPositionOfValue(0.0);
+			const float clampedPos = jlimit(bounds.getX(), bounds.getRight(), sliderPos);
+			const float leftX = jmin(zeroPos, clampedPos);
+			const float rightX = jmax(zeroPos, clampedPos);
+			const float fillW = rightX - leftX;
+
+			if (fillW > 1.0f) {
+				auto fillRect = juce::Rectangle<float>(leftX, bounds.getY(),
+				  fillW, bounds.getHeight());
+				const bool positive = (clampedPos >= zeroPos);
+				Colour c1 = positive ? KTheme::btnLive.darker(0.15f) : KTheme::stepNoteLow;
+				Colour c2 = positive ? KTheme::playhead : KTheme::badgeNote;
+				ColourGradient grad(positive ? c1.withAlpha(alpha) : c2.withAlpha(alpha),
+				  fillRect.getTopLeft(),
+				  positive ? c2.withAlpha(alpha) : c1.withAlpha(alpha),
+				  fillRect.getTopRight(), false);
+				g.setGradientFill(grad);
+				g.fillRoundedRectangle(fillRect, corner);
+
+				if (fillW >= 3.0f) {
+					const float edgeX = positive ? (fillRect.getRight() - 2.0f) : fillRect.getX();
+					g.setColour((positive ? KTheme::playheadGlow : KTheme::stepNoteHigh).withAlpha(alpha));
+					g.fillRect(edgeX, fillRect.getY() + 2.0f,
+					  2.0f, jmax(0.0f, fillRect.getHeight() - 4.0f));
+				}
+			}
+
+			g.setColour(KTheme::textMuted.withAlpha(0.55f * alpha));
+			g.fillRect(zeroPos - 0.5f, bounds.getY() + 2.0f,
+			  1.0f, jmax(0.0f, bounds.getHeight() - 4.0f));
+		} else {
+			const float fillW = jlimit(0.0f, bounds.getWidth(), sliderPos - bounds.getX());
+			if (fillW > 1.0f) {
+				auto fillRect = bounds.withWidth(fillW);
+				Colour fillStart = KTheme::btnLive.darker(0.15f).withAlpha(alpha);
+				Colour fillEnd = KTheme::playhead.withAlpha(alpha);
+				ColourGradient grad(fillStart, fillRect.getTopLeft(),
+				  fillEnd, fillRect.getTopRight(), false);
+				g.setGradientFill(grad);
+				g.fillRoundedRectangle(fillRect, corner);
+
+				if (fillW >= 4.0f) {
+					g.setColour(KTheme::playheadGlow.withAlpha(alpha));
+					g.fillRect(fillRect.getRight() - 2.0f, fillRect.getY() + 2.0f,
+					  2.0f, jmax(0.0f, fillRect.getHeight() - 4.0f));
+				}
+			}
+		}
+
+		g.setColour((slider.isMouseOverOrDragging() && slider.isEnabled()
+		  ? KTheme::playheadGlow : KTheme::borderBright).withAlpha(alpha));
+		g.drawRoundedRectangle(bounds, corner, 1.0f);
+	}
+
+	Label *createSliderTextBox(Slider& slider) override
+	{
+		Label *l = LookAndFeel_V4::createSliderTextBox(slider);
+		l->setFont(Font(FontOptions(12.5f, Font::bold)));
+		l->setJustificationType(Justification::centred);
+		return l;
+	}
+};
+
+static std::unique_ptr<KSequencerLookAndFeel> kLookAndFeel;
+
+static void styleButton(Button *button, Colour colour)
+{
+	if (button != NULL) {
+		button->setColour(TextButton::buttonColourId, colour);
+	}
+}
 
 static juce::Rectangle<int> getSubRectangle(gboolean vertical,
   juce::Rectangle<int> *rectangle, uint32_t fraction)
@@ -100,12 +413,15 @@ static struct {
 class StepsViewport : public Viewport
 {
 public:
-	StepsViewport(CompositeComponent *parent) :
-	  Viewport(), stepsComponent(NULL)  {
+	StepsViewport(Component *parent) :
+	  Viewport(), stepsComponent(NULL), numSteps(0) {
 		MARK();
 
 		this->setScrollBarsShown(FALSE, TRUE);
-		parent->addAndMakeVisible(this);
+		this->setScrollBarThickness(10);
+		if (parent != NULL) {
+			parent->addAndMakeVisible(this);
+		}
 	}
 
 	virtual ~StepsViewport() override {
@@ -118,38 +434,75 @@ public:
 		}
 	}
 
+	void paint(Graphics& g) override {
+		auto bounds = getLocalBounds().toFloat();
+		g.setColour(KTheme::bgWell);
+		g.fillRoundedRectangle(bounds, 6.0f);
+		g.setColour(KTheme::borderSubtle);
+		g.drawRoundedRectangle(bounds.reduced(0.5f), 6.0f, 1.0f);
+
+		if (this->stepsComponent == NULL) {
+			auto inner = getLocalBounds().reduced(24);
+			if (live) {
+				g.setColour(KTheme::playhead);
+				g.setFont(Font(FontOptions(20.0f, Font::bold)));
+				g.drawFittedText("LIVE MODE", inner.removeFromTop(inner.getHeight() / 2),
+				  Justification::centredBottom, 1);
+				g.setColour(KTheme::textMuted);
+				g.setFont(Font(FontOptions(13.5f, Font::plain)));
+				g.drawFittedText("Play MIDI notes C-2 - B+2 to switch pattern banks, or click 'Go Unlive and Edit ...'",
+				  inner.reduced(0, 8), Justification::centredTop, 2);
+			} else {
+				g.setColour(KTheme::textPrimary);
+				g.setFont(Font(FontOptions(17.0f, Font::bold)));
+				g.drawFittedText("Root Pattern (<TOP>)", inner.removeFromTop(inner.getHeight() / 2),
+				  Justification::centredBottom, 1);
+				g.setColour(KTheme::textMuted);
+				g.setFont(Font(FontOptions(13.5f, Font::plain)));
+				g.drawFittedText("Open 'Children ...' to select or create a Note, Controller or Dummy pattern",
+				  inner.reduced(0, 8), Justification::centredTop, 2);
+			}
+		}
+	}
+
+	void updateStepsSize() {
+		if (this->stepsComponent == NULL) {
+			return;
+		}
+		const int viewW = jmax(1, this->getWidth() - 4);
+		const int minStepW = 54;
+		const int desiredW = jmax(viewW, (int) this->numSteps * minStepW);
+		const bool needsScroll = (desiredW > viewW);
+		const int h = jmax(1, this->getHeight() - (needsScroll ? this->getScrollBarThickness() + 2 : 4));
+		this->stepsComponent->setSize(desiredW, h);
+	}
+
 	void resized() override {
 		MARK();
 
-		if (this->stepsComponent == NULL) {
-			goto finish;
-		}
-
-		if (this->stepsComponent->getHeight() != this->getHeight()) {
-			this->stepsComponent->setSize(
-			  this->stepsComponent->getWidth(), this->getHeight());
-		}
-
-finish:
-		return;
+		Viewport::resized();
+		updateStepsSize();
 	}
 
-	void setStepsComponent(CompositeComponent *stepsComponent, int width) {
+	void setStepsComponent(CompositeComponent *stepsComponent, uint32_t stepCount) {
 		MARK();
 
 		setViewedComponent(NULL, FALSE);
 		if (this->stepsComponent != NULL) {
 			delete this->stepsComponent;
 		}
+		this->stepsComponent = stepsComponent;
+		this->numSteps = stepCount;
 		if (stepsComponent != NULL) {
-			stepsComponent->setSize(width, this->getHeight());
+			updateStepsSize();
 			setViewedComponent(stepsComponent, FALSE);
 		}
-		this->stepsComponent = stepsComponent;
+		repaint();
 	}
 
 private:
 	CompositeComponent *stepsComponent;
+	uint32_t numSteps;
 };
 
 
@@ -158,18 +511,18 @@ class SimpleLabel : public Label
 public:
 	SimpleLabel(Component *parent, const char *text) : Label(), string(NULL) {
 		MARK();
-	
+
+		this->setJustificationType(Justification::centred);
+		this->setFont(Font(FontOptions(13.0f, Font::plain)));
+		this->setColour(Label::backgroundColourId, KTheme::bgWell);
+		this->setColour(Label::textColourId, KTheme::textPrimary);
+
 		if (text != NULL) {
 			this->setText(text);
 		}
 		if (parent != NULL) {
 			parent->addAndMakeVisible(this);
 		}
-
-		Colour *colour = new Colour(0x0, 0x0, 0x0);
-
-		this->setColour(Label::backgroundColourId, *colour);
-		delete colour;
 	}
 
 	virtual ~SimpleLabel() override {
@@ -201,6 +554,82 @@ private:
 	String *string;
 };
 
+class StepHeaderComponent : public Component
+{
+public:
+	StepHeaderComponent(Component *parent, uint32_t stepNumber, int beatLevel)
+	  : stepNumber(stepNumber), beatLevel(beatLevel), playheadActive(false)
+	{
+		if (parent != NULL) {
+			parent->addAndMakeVisible(this);
+		}
+	}
+
+	void setPlayheadActive(bool active) {
+		if (this->playheadActive != active) {
+			this->playheadActive = active;
+			repaint();
+		}
+	}
+
+	void paint(Graphics& g) override {
+		auto bounds = getLocalBounds().toFloat().reduced(1.5f, 1.0f);
+		const float corner = 4.0f;
+
+		Colour bg = KTheme::bgWell;
+		Colour topStripe = KTheme::borderSubtle;
+		if (this->playheadActive) {
+			bg = KTheme::playhead;
+			topStripe = KTheme::playheadGlow;
+		} else if (this->beatLevel >= 3) {
+			bg = Colour(0xff2a3342);
+			topStripe = KTheme::playhead;
+		} else if (this->beatLevel == 2) {
+			bg = Colour(0xff212936);
+			topStripe = Colour(0xff38bdf8);
+		} else if (this->beatLevel == 1) {
+			bg = Colour(0xff1b212c);
+			topStripe = Colour(0xff3c485c);
+		} else {
+			bg = Colour(0xff161b23);
+			topStripe = Colour(0xff242b37);
+		}
+
+		g.setColour(bg);
+		g.fillRoundedRectangle(bounds, corner);
+
+		g.setColour(topStripe);
+		g.fillRoundedRectangle(bounds.getX() + 2.0f, bounds.getY() + 1.0f,
+		  bounds.getWidth() - 4.0f, 3.0f, 1.5f);
+
+		const float ledSize = 5.5f;
+		const float ledX = bounds.getX() + 5.0f;
+		const float ledY = bounds.getCentreY() - ledSize * 0.5f + 1.5f;
+		if (this->playheadActive) {
+			g.setColour(Colours::white.withAlpha(0.95f));
+			g.fillEllipse(ledX, ledY, ledSize, ledSize);
+		} else {
+			g.setColour(KTheme::borderBright.withAlpha(0.65f));
+			g.fillEllipse(ledX, ledY, ledSize, ledSize);
+		}
+
+		g.setColour(this->playheadActive ? KTheme::textDark
+		  : (this->beatLevel >= 2 ? KTheme::textPrimary : KTheme::textMuted));
+		g.setFont(Font(FontOptions(12.0f,
+		  (this->playheadActive || this->beatLevel >= 2) ? Font::bold : Font::plain)));
+		auto textArea = bounds.withTrimmedTop(3.0f).withTrimmedLeft(10.0f).toNearestInt();
+		g.drawFittedText(String((int) this->stepNumber), textArea,
+		  Justification::centred, 1);
+	}
+
+private:
+	uint32_t stepNumber;
+	int beatLevel;
+	bool playheadActive;
+};
+
+class StepColumnComponent;
+
 #define SIGNALLING
 #define SIGNALLING_MUX
 
@@ -208,12 +637,12 @@ private:
 static struct {
 	pattern_t *pattern;
 	uint32_t bar;
-	GSList *labels;
+	GSList *stepColumns;
 	uint32_t userStepsPerBar;
 	uint32_t bars;
 	uint64_t generation;
 	uint64_t lastGeneration;
-	SimpleLabel *lastLabel;
+	StepColumnComponent *lastColumn;
 #ifdef SIGNALLING_MUX
 	struct {
 		CriticalSection *criticalSection;
@@ -237,20 +666,23 @@ static struct {
 #endif
 };
 
+static void setColumnPlayhead(StepColumnComponent *column, bool active);
 
 static void unsignalStep()
 {
 	MARK();
 
-	if (signalling.lastLabel == NULL) {
+	if (signalling.lastColumn == NULL) {
 		goto finish;
 	}
 
 	if (signalling.generation != signalling.lastGeneration) {
+		signalling.lastColumn = NULL;
 		goto finish;
 	}
 
-	signalling.lastLabel->setText("");
+	setColumnPlayhead(signalling.lastColumn, false);
+	signalling.lastColumn = NULL;
 
 finish:
 	return;
@@ -263,8 +695,19 @@ static void doSignalStep(int step)
 	int minStep = 0;
 	int maxStep = 0;
 
-	if (signalling.labels == NULL) {
+	if ((signalling.stepColumns == NULL) || (signalling.userStepsPerBar == 0) ||
+	  (signalling.bars == 0)) {
 		goto finish;
+	}
+
+	if (signalling.pattern != NULL) {
+		const int8_t shuf = ACTUAL_SHUFFLE(signalling.pattern);
+		if (shuf != 0) {
+			const uint8_t rate = ACTUAL_SHUFFLE_RATE(signalling.pattern);
+			const double ppq = (double) step / (double) MAX_EVENTSTEPS_PER_BEAT;
+			const double warpedPpq = warpPpqForShuffle(ppq, shuf, rate);
+			step = (int) std::floor(warpedPpq * (double) MAX_EVENTSTEPS_PER_BEAT + 1e-6);
+		}
 	}
 
 	step /= (MAX_EVENTSTEPS_PER_BAR / signalling.userStepsPerBar);
@@ -275,17 +718,18 @@ static void doSignalStep(int step)
 	unsignalStep();
 
 	if ((step < minStep) || (step > maxStep)) {
-		signalling.lastLabel = NULL;
 		goto finish;
 	}
 
 	step -= minStep;
 
-	signalling.lastLabel =
-	  (SimpleLabel *) g_slist_nth_data(signalling.labels, step);
+	signalling.lastColumn =
+	  (StepColumnComponent *) g_slist_nth_data(signalling.stepColumns, step);
 
-	signalling.lastLabel->setText("X");
-	signalling.lastGeneration = signalling.generation;
+	if (signalling.lastColumn != NULL) {
+		setColumnPlayhead(signalling.lastColumn, true);
+		signalling.lastGeneration = signalling.generation;
+	}
 
 finish:
 	return;
@@ -448,13 +892,162 @@ public:
 		MARK();
 
 		if (this->listener != NULL) {
+			this->removeListener(this->listener);
 			delete this->listener;
+			this->listener = NULL;
 		}
 	}
 
 private:
 	SimpleButtonListener *listener;
 };
+
+class StepPadButton : public SimpleButton
+{
+public:
+	StepPadButton(Component *parent, const char *text,
+	  fnButtonCallback_t callback, void *data)
+	  : SimpleButton(parent, text, callback, data),
+	    hasMeter(false), meterLevel(0.0f), meterColour(KTheme::badgeNote),
+	    playheadActive(false)
+	{
+	}
+
+	void setMeter(float normalizedLevel, Colour colour) {
+		this->hasMeter = true;
+		this->meterLevel = jlimit(0.0f, 1.0f, normalizedLevel);
+		this->meterColour = colour;
+		repaint();
+	}
+
+	void setPlayheadActive(bool active) {
+		if (this->playheadActive != active) {
+			this->playheadActive = active;
+			repaint();
+		}
+	}
+
+	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted,
+	  bool shouldDrawButtonAsDown) override
+	{
+		SimpleButton::paintButton(g, shouldDrawButtonAsHighlighted,
+		  shouldDrawButtonAsDown);
+
+		auto bounds = getLocalBounds().toFloat().reduced(1.5f);
+
+		if (this->hasMeter) {
+			auto barTrack = juce::Rectangle<float>(
+			  bounds.getX() + 4.0f, bounds.getBottom() - 6.5f,
+			  jmax(0.0f, bounds.getWidth() - 8.0f), 3.5f);
+			g.setColour(KTheme::bgCanvas.withAlpha(0.55f));
+			g.fillRoundedRectangle(barTrack, 1.5f);
+
+			auto barFill = barTrack.withWidth(barTrack.getWidth() * this->meterLevel);
+			g.setColour(this->meterColour.brighter(0.35f));
+			g.fillRoundedRectangle(barFill, 1.5f);
+		}
+
+		if (this->playheadActive) {
+			g.setColour(KTheme::playhead.withAlpha(0.32f));
+			g.fillRoundedRectangle(bounds, 4.0f);
+			g.setColour(KTheme::playheadGlow);
+			g.drawRoundedRectangle(bounds.reduced(0.5f), 4.0f, 2.2f);
+		}
+	}
+
+private:
+	bool hasMeter;
+	float meterLevel;
+	Colour meterColour;
+	bool playheadActive;
+};
+
+class StepColumnComponent : public CompositeComponent
+{
+public:
+	StepColumnComponent(Component *parent, bool isNotePattern)
+	  : CompositeComponent(parent, TRUE), isNotePattern(isNotePattern),
+	    playheadActive(false), header(NULL), stepLockBtn(NULL),
+	    padBtn(NULL), slideBtn(NULL), slideLockBtn(NULL)
+	{
+	}
+
+	void setWidgets(StepHeaderComponent *h, SimpleButton *sLock,
+	  StepPadButton *pad, SimpleButton *slide, SimpleButton *slLock)
+	{
+		this->header = h;
+		this->stepLockBtn = sLock;
+		this->padBtn = pad;
+		this->slideBtn = slide;
+		this->slideLockBtn = slLock;
+	}
+
+	void setPlayheadActive(bool active) {
+		if (this->playheadActive != active) {
+			this->playheadActive = active;
+			if (this->header != NULL) {
+				this->header->setPlayheadActive(active);
+			}
+			if (this->padBtn != NULL) {
+				this->padBtn->setPlayheadActive(active);
+			}
+			repaint();
+		}
+	}
+
+	void paint(Graphics& g) override {
+		auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+		g.setColour(this->playheadActive ? KTheme::playheadTint : Colour(0xff151921));
+		g.fillRoundedRectangle(bounds, 5.0f);
+		if (this->playheadActive) {
+			g.setColour(KTheme::playhead.withAlpha(0.85f));
+			g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.5f);
+		}
+	}
+
+	void resized() override {
+		auto area = getLocalBounds().reduced(2, 3);
+		const int headerH = jlimit(22, 30, area.getHeight() / 8);
+		const int smallH = jlimit(20, 26, area.getHeight() / 9);
+
+		if (this->header != NULL) {
+			this->header->setBounds(area.removeFromTop(headerH));
+		}
+		area.removeFromTop(2);
+		if (this->stepLockBtn != NULL) {
+			this->stepLockBtn->setBounds(area.removeFromTop(smallH));
+		}
+		if (this->isNotePattern) {
+			if (this->slideLockBtn != NULL) {
+				this->slideLockBtn->setBounds(area.removeFromBottom(smallH));
+			}
+			if (this->slideBtn != NULL) {
+				this->slideBtn->setBounds(area.removeFromBottom(smallH + 2));
+			}
+			area.removeFromBottom(2);
+		}
+		area.removeFromTop(2);
+		if (this->padBtn != NULL) {
+			this->padBtn->setBounds(area);
+		}
+	}
+
+private:
+	bool isNotePattern;
+	bool playheadActive;
+	StepHeaderComponent *header;
+	SimpleButton *stepLockBtn;
+	StepPadButton *padBtn;
+	SimpleButton *slideBtn;
+	SimpleButton *slideLockBtn;
+};
+
+static void setColumnPlayhead(StepColumnComponent *column, bool active)
+{
+	if (column != NULL) {
+		column->setPlayheadActive(active);
+	}
+}
 
 class SimpleTextEditor : public TextEditor 
 {
@@ -496,7 +1089,9 @@ public:
 		MARK();
 
 		if (this->listener != NULL) {
+			this->removeListener(this->listener);
 			delete this->listener;
+			this->listener = NULL;
 		}
 	}
 
@@ -548,6 +1143,10 @@ public:
 	}
     virtual ~SpinButton() override {
 		MARK();
+
+		if (this->label != NULL) {
+			this->label->removeListener(this);
+		}
 	}
 
 	void setValue(int32_t value, err_t *e, gboolean notify = FALSE) {
@@ -760,10 +1359,13 @@ class DialogComponent : public Component
 {
 public:
 	DialogComponent(CompositeComponent * (*fnGetDialog) (DialogComponent *)) : 
-	  Component() {
+	  Component(), compositeComponent(NULL) {
 		MARK();
 
 		this->compositeComponent = fnGetDialog(this);
+		if (this->compositeComponent != NULL) {
+			this->compositeComponent->setBounds(getLocalBounds());
+		}
 	}
 
     virtual ~DialogComponent();
@@ -772,7 +1374,12 @@ public:
 		MARK();
 
 		this->setSize(width, height);
+	}
 
+	void resized() override {
+		if (this->compositeComponent != NULL) {
+			this->compositeComponent->setBounds(getLocalBounds());
+		}
 	}
 
 	CompositeComponent *getCompositeComponent(void) {
@@ -820,6 +1427,8 @@ static void destroyDialog(void)
 	activeDialogComponent = NULL;
 
 	if (window != NULL) {
+		window->setLookAndFeel(NULL);
+		window->setVisible(false);
 		window->exitModalState(0);
 	}
 
@@ -1543,6 +2152,124 @@ static CompositeComponent *getSetupValueDialog(
 	return result;
 }
 
+class HeaderBarComponent : public Component
+{
+public:
+	HeaderBarComponent(Component *parent) {
+		if (parent != NULL) {
+			parent->addAndMakeVisible(this);
+		}
+	}
+
+	void paint(Graphics& g) override {
+		auto bounds = getLocalBounds();
+		g.setColour(KTheme::bgHeader);
+		g.fillRect(bounds);
+
+		g.setColour(KTheme::borderSubtle);
+		g.fillRect(0, bounds.getHeight() - 1, bounds.getWidth(), 1);
+
+		auto area = bounds.reduced(12, 5);
+
+		auto dotArea = area.removeFromLeft(12).toFloat();
+		const float dotSize = 8.0f;
+		g.setColour(live ? KTheme::playhead : KTheme::badgeNote);
+		g.fillEllipse(dotArea.getX(), dotArea.getCentreY() - dotSize * 0.5f,
+		  dotSize, dotSize);
+
+		area.removeFromLeft(4);
+		g.setColour(KTheme::textPrimary);
+		g.setFont(Font(FontOptions(15.0f, Font::bold)));
+		g.drawFittedText("kVstSequencer", area.removeFromLeft(130),
+		  Justification::centredLeft, 1);
+
+		auto drawPill = [&g](juce::Rectangle<int>& rightArea, const String& text,
+		  Colour bg, Colour fg) {
+			Font font(FontOptions(11.5f, Font::bold));
+			g.setFont(font);
+			GlyphArrangement glyphs;
+			glyphs.addLineOfText(font, text, 0.0f, 0.0f);
+			const int w = jmax(42, (int) std::ceil(glyphs.getBoundingBox(0, -1, true).getWidth()) + 16);
+			auto pill = rightArea.removeFromRight(w).reduced(0, 2);
+			rightArea.removeFromRight(6);
+			g.setColour(bg);
+			g.fillRoundedRectangle(pill.toFloat(), 4.0f);
+			g.setColour(fg);
+			g.drawFittedText(text, pill, Justification::centred, 1);
+		};
+
+		if (live) {
+			drawPill(area, "LIVE MODE", KTheme::playhead, KTheme::textDark);
+			g.setColour(KTheme::textMuted);
+			g.setFont(Font(FontOptions(12.0f, Font::plain)));
+			g.drawFittedText("Trigger banks via MIDI C-2 - B+2", area,
+			  Justification::centredRight, 1);
+			return;
+		}
+
+		if (current.pattern == NULL) {
+			return;
+		}
+
+		pattern_t *p = current.pattern;
+		if (!IS_ROOT(p)) {
+			char buf[64];
+			const int shuf = (int) ACTUAL_SHUFFLE(p);
+			const char *rateStr = (ACTUAL_SHUFFLE_RATE(p) == SHUFFLE_RATE_8TH) ? "1/8" : "1/16";
+			if (shuf > 0) {
+				snprintf(buf, sizeof(buf), "Swing +%d%% (%s)", shuf, rateStr);
+			} else if (shuf < 0) {
+				snprintf(buf, sizeof(buf), "Swing %d%% (%s)", shuf, rateStr);
+			} else {
+				snprintf(buf, sizeof(buf), "Swing 0%% (%s)", rateStr);
+			}
+			Colour swingFg = (shuf < 0) ? KTheme::stepNoteHigh
+			  : ((shuf > 0) ? KTheme::playheadGlow : KTheme::textMuted);
+			drawPill(area, buf, KTheme::btnGroove, swingFg);
+
+			snprintf(buf, sizeof(buf), "%u steps", (unsigned) NR_USERSTEPS_PER_BAR(p));
+			drawPill(area, buf, KTheme::btnStruct, KTheme::textPrimary);
+
+			snprintf(buf, sizeof(buf), "Bar %u/%u", (unsigned) (current.bar + 1),
+			  (unsigned) NR_BARS(p));
+			drawPill(area, buf, KTheme::btnStruct, KTheme::textPrimary);
+
+			if (IS_CONTROLLER(p)) {
+				snprintf(buf, sizeof(buf), "Ch %u  CC %u",
+				  (unsigned) CHANNEL(p), (unsigned) PARAMETER(p));
+				drawPill(area, buf, KTheme::btnValues, KTheme::textPrimary);
+				drawPill(area, "CC", KTheme::badgeCtrl, KTheme::textDark);
+			} else if (IS_NOTE(p)) {
+				snprintf(buf, sizeof(buf), "Ch %u", (unsigned) CHANNEL(p));
+				drawPill(area, buf, KTheme::btnNav, KTheme::textPrimary);
+				drawPill(area, "NOTE", KTheme::badgeNote, KTheme::textDark);
+			} else {
+				drawPill(area, "DUMMY", KTheme::badgeDummy, KTheme::textDark);
+			}
+		} else {
+			drawPill(area, "ROOT", KTheme::btnNeutral, KTheme::textMuted);
+		}
+
+		String path;
+		pattern_t *chain[8];
+		int depth = 0;
+		for (pattern_t *cur = p; (cur != NULL) && (depth < 8); cur = PARENT(cur)) {
+			chain[depth++] = cur;
+		}
+		for (int i = depth - 1; i >= 0; i--) {
+			if (path.isNotEmpty()) {
+				path += "  >  ";
+			}
+			path += (NAME(chain[i]) != NULL) ? String::fromUTF8(NAME(chain[i])) : String("?");
+		}
+
+		g.setColour(KTheme::textMuted);
+		g.setFont(Font(FontOptions(12.5f, Font::bold)));
+		g.drawFittedText(path, area.reduced(8, 0), Justification::centredRight, 1);
+	}
+};
+
+static HeaderBarComponent *headerBar = NULL;
 static StepsViewport *stepsViewport = NULL;
 static SimpleButton *parentOrModeButton = NULL;
 static SimpleButton *topOrAssignOrEditButton = NULL;
@@ -1552,7 +2279,8 @@ static SimpleButton *storeButton = NULL;
 static SimpleButton *barsButton = NULL;
 static SimpleButton *stepsPerBarButton = NULL;
 static SimpleButton *shuffleWithParentButton = NULL;
-static SpinButton *shuffleSpinButton = NULL;
+static SimpleButton *shuffleRateButton = NULL;
+static Slider *shuffleSlider = NULL;
 static SimpleButton *childrenButton = NULL;
 static SimpleButton *siblingsButton = NULL;
 static SimpleButton *previousButton = NULL;
@@ -1560,7 +2288,7 @@ static SimpleButton *nextButton = NULL;
 static SimpleButton *valuesButton = NULL;
 static SimpleButton *velocitiesButton = NULL;
 static SimpleButton *randomiseButton = NULL;
-static SpinButton *randomiseSpinButton = NULL;
+static Slider *randomiseSlider = NULL;
 static SimpleButton *shiftLeftButton = NULL;
 static SimpleButton *shiftRightButton = NULL;
 
@@ -1570,13 +2298,27 @@ static void setTexts(void)
 
 	if (live) {
 		topOrAssignOrEditButton->setButtonText("Go Unlive and Edit ...");
-	} else {
-		parentOrModeButton->setButtonText((IS_ROOT(current.pattern)) ?
-		  "Go Live!" : "Parent!");
-		topOrAssignOrEditButton->setButtonText((IS_ROOT(current.pattern)) ?
-		  "Assign ..." : "Top!");
+		styleButton(topOrAssignOrEditButton, KTheme::btnLive);
+		styleButton(parentOrModeButton, KTheme::btnNav);
+	} else if (current.pattern != NULL) {
+		const bool isRoot = IS_ROOT(current.pattern) != 0;
+		parentOrModeButton->setButtonText(isRoot ? "Go Live!" : "Parent!");
+		styleButton(parentOrModeButton, isRoot ? KTheme::btnLive : KTheme::btnNav);
+		topOrAssignOrEditButton->setButtonText(isRoot ? "Assign ..." : "Top!");
+		styleButton(topOrAssignOrEditButton, KTheme::btnNav);
 		shuffleWithParentButton->setButtonText(SHUFFLING_WITH_PARENT(current.pattern)
-		  ? "Unshuffle from parent" : "Shuffle with parent");
+		  ? "Parent: ON" : "Parent: OFF");
+		styleButton(shuffleWithParentButton,
+		  SHUFFLING_WITH_PARENT(current.pattern) ? KTheme::btnLive : KTheme::btnGroove);
+		if (shuffleRateButton != NULL) {
+			const uint8_t rate = ACTUAL_SHUFFLE_RATE(current.pattern);
+			shuffleRateButton->setButtonText((rate == SHUFFLE_RATE_8TH) ? "1/8" : "1/16");
+			styleButton(shuffleRateButton, KTheme::btnGroove);
+		}
+	}
+
+	if (headerBar != NULL) {
+		headerBar->repaint();
 	}
 }
 
@@ -1666,58 +2408,18 @@ static char *intToString(int32_t number)
 	return string;
 }
 
-static void doSetColor(SimpleLabel *label, guint16 color)
+static int computeBeatLevel(uint32_t idxInBar, uint32_t stepsPerBar)
 {
-	MARK();
-
-	uint8_t intensity = ((color * 0xff) / 0xffff);
-
-	Colour *colour = new Colour(0x0, 0x0, intensity);
-
-	label->setColour(Label::backgroundColourId, *colour);
-
-	delete colour;
-}
-
-static void setColor(SimpleLabel *label, uint32_t i, uint32_t shadesSize,
-  guint16 *shades)
-{
-	MARK();
-
-	uint32_t maxIndex = (shadesSize - 1);
-	uint32_t index = maxIndex;
-
-	if (NR_USERSTEPS_PER_BAR(current.pattern) <= 4) {
-		goto haveIndex;
+	if (idxInBar == 0) {
+		return 3;
 	}
-
-	index = 0;
-
-	while ((index < maxIndex)&&((i % 2) == 0)) {
-		index++;
-		i /= 2;
+	if ((stepsPerBar >= 4) && ((idxInBar % (stepsPerBar / 4)) == 0)) {
+		return 2;
 	}
-
-haveIndex:
-	doSetColor(label, shades[index]);
-}
-
-static void addStepLabels(CompositeComponent *container, uint32_t idx,
-  guint16 *shades, uint32_t shadesSize)
-{
-	MARK();
-
-	SimpleLabel *label = NULL;
-
-	idx %= NR_USERSTEPS_PER_BAR(current.pattern);
-
-	label = getLabel(container, intToString(idx + 1));
-	setColor(label, idx, shadesSize, shades);
-
-	label = getLabel(container, NULL);
-#ifdef SIGNALLING
-	signalling.labels = g_slist_append(signalling.labels, label);
-#endif
+	if ((stepsPerBar >= 8) && ((idxInBar % (stepsPerBar / 8)) == 0)) {
+		return 1;
+	}
+	return 0;
 }
 
 static void cbLockSlide(void *data)
@@ -1742,61 +2444,76 @@ static void cbLockUserStep(void *data)
 	render();
 }
 
-static void addLockButton(CompositeComponent *container, gboolean locked,
+static SimpleButton *addLockButton(CompositeComponent *container, gboolean locked,
   gboolean enabled, uint32_t idx, gboolean slide)
 {
 	MARK();
 
 	SimpleButton *button = NULL;
-	const char *text = locked ? "!LOCK" : "LOCK";
+	const char *text = locked ? "LOCK" : "lock";
 	fnButtonCallback_t cb = slide ? cbLockSlide : cbLockUserStep;
 
 	button = getSimpleButton(container, text, cb, GUINT_TO_POINTER(idx));
+	styleButton(button, locked ? KTheme::lockOn : KTheme::lockOff);
 	button->setEnabled(enabled);
+	return button;
 }
 
-static void renderUserStep(CompositeComponent *container, pattern_t *pattern,
-  uint32_t idx, fnButtonCallback_t cb, guint16 *shades, uint32_t shadesSize)
+static void renderUserStep(StepColumnComponent *column, pattern_t *pattern,
+  uint32_t idx, fnButtonCallback_t cb,
+  StepHeaderComponent **outHeader, SimpleButton **outLock,
+  StepPadButton **outPad)
 {
 	MARK();
 
-	uint8_t value = 255;
-	Colour *colour = NULL;
 	gboolean locked = FALSE;
 	gboolean enabled = FALSE;
-	SimpleButton *button = NULL;
 	gboolean unlockable = FALSE;
 	uint32_t nrValues = NR_VALUES(pattern);
 	void *step = USERSTEP_AT(pattern, idx);
 	char *text = (char *) DISPLAYTEXT(step, TYPE(pattern));
+	uint32_t idxInBar = idx % NR_USERSTEPS_PER_BAR(pattern);
 
 	if (IS_NOTE(pattern)) {
 		nrValues *= NR_VELOCITIES(pattern);
 	}
 
-	addStepLabels(container, idx, shades, shadesSize);
+	int beatLevel = computeBeatLevel(idxInBar, NR_USERSTEPS_PER_BAR(pattern));
+	StepHeaderComponent *header =
+	  new StepHeaderComponent(column, idxInBar + 1, beatLevel);
 
 	locked = getLocked(&unlockable, step, pattern, idx, FALSE);
-	addLockButton(container, locked, unlockable, idx, FALSE);
-	button = getSimpleButton(container, text, cb, GUINT_TO_POINTER(idx));
-	if (IS_SET(step, TYPE(pattern)))  {
-		if (IS_CONTROLLER(pattern))  {
-			value = ((controllerValue_t *)
+	SimpleButton *lockBtn = addLockButton(column, locked, unlockable, idx, FALSE);
+
+	StepPadButton *padBtn = new StepPadButton(column, text, cb, GUINT_TO_POINTER(idx));
+	if (IS_SET(step, TYPE(pattern))) {
+		if (IS_CONTROLLER(pattern)) {
+			uint8_t val = ((controllerValue_t *)
 			  (((controllerUserStep_t *) step)->value->data))->value;
+			float t = (float) val / 127.0f;
+			Colour col = KTheme::stepCtrlLow.interpolatedWith(KTheme::stepCtrlHigh, t);
+			styleButton(padBtn, col);
+			padBtn->setMeter(t, KTheme::badgeCtrl);
 		} else if (IS_NOTE(pattern)) {
-			value = ((controllerValue_t *)
+			uint8_t val = ((controllerValue_t *)
 			  (((noteUserStep_t *) step)->velocity->data))->value;
+			float t = (float) val / 127.0f;
+			Colour col = KTheme::stepNoteLow.interpolatedWith(KTheme::stepNoteHigh, t);
+			styleButton(padBtn, col);
+			padBtn->setMeter(t, KTheme::badgeNote);
+		} else {
+			styleButton(padBtn, KTheme::stepDummyOn);
 		}
-
-		value = 255 - value;
-		colour = new Colour(value, value, 0xff);
-		button->setColour(TextButton::buttonColourId, *colour);
-
-		delete colour;
+	} else {
+		styleButton(padBtn, KTheme::stepOff);
 	}
 
-	enabled = ((nrValues > 0)&&(!locked));
-	button->setEnabled(enabled);
+	enabled = ((nrValues > 0) && (!locked));
+	padBtn->setEnabled(enabled);
+
+	*outHeader = header;
+	*outLock = lockBtn;
+	*outPad = padBtn;
 }
 
 static void cbSlide(void *data)
@@ -1820,15 +2537,15 @@ finish:
 	return;
 }
 
-static void renderSlide(CompositeComponent *container, pattern_t *pattern,
-  uint32_t idx)
+static void renderSlide(StepColumnComponent *column, pattern_t *pattern,
+  uint32_t idx, SimpleButton **outSlide, SimpleButton **outSlideLock)
 {
 	MARK();
 
 	SimpleButton *button = NULL;
 	noteUserStep_t *step = ((noteUserStep_t *) USERSTEP_AT(pattern, idx));
 	gboolean enabled = IS_SET(step, TYPE(pattern));
-	const char *text = step->slide ? "!SLIDE" : "SLIDE";
+	const char *text = step->slide ? "SLIDE" : "slide";
 
 	if (enabled) {
 		enabled = !(step->slideLocked);
@@ -1837,11 +2554,15 @@ static void renderSlide(CompositeComponent *container, pattern_t *pattern,
 		}
 	}
 
-	button = getSimpleButton(container, text, cbSlide, GUINT_TO_POINTER(idx));
+	button = getSimpleButton(column, text, cbSlide, GUINT_TO_POINTER(idx));
+	styleButton(button, step->slide ? KTheme::slideOn : KTheme::slideOff);
 	button->setEnabled(enabled);
 
-	addLockButton(container, step->slideLocked, IS_SET(step,
+	SimpleButton *slideLock = addLockButton(column, step->slideLocked, IS_SET(step,
 	  TYPE(pattern)), idx, TRUE);
+
+	*outSlide = button;
+	*outSlideLock = slideLock;
 }
 
 static void cbDummyStep(void *data)
@@ -1931,67 +2652,35 @@ finish:
 	return;
 }
 
-uint8_t getShuffle(pattern_t *pattern)
-{
-	uint8_t result = 0;
-
-	if (SHUFFLING_WITH_PARENT(pattern)) {
-		result = ACTUAL_SHUFFLE(PARENT(pattern));
-	} else {
-		result = ACTUAL_SHUFFLE(pattern);
-	}
-
-	return result;
-}
-
 static void renderSteps(pattern_t *pattern, uint32_t bar, 
   CompositeComponent *stepsComponent)
 {
 	MARK();
 
-	guint16 *shades = NULL;
-	uint32_t shadesSize = 0;
-	uint32_t shadeStep = 0;
-	int32_t value = 0;
 	fnButtonCallback_t callback = CB_STEP(TYPE(pattern));
 	uint32_t start = (bar * NR_USERSTEPS_PER_BAR(pattern));
 	uint32_t end = (start + NR_USERSTEPS_PER_BAR(pattern));
+	const bool isNote = IS_NOTE(pattern) != 0;
 
-	if (NR_USERSTEPS_PER_BAR(pattern) <= 4) {
-		shadesSize = 1;
-	} else {
-		shadesSize = ((uint32_t) std::sqrt((double) NR_USERSTEPS_PER_BAR(pattern))) - 1;
-		if (shadesSize < 2) {
-			shadesSize = 2;
-		}
-	}
-
-	shadeStep = (shadesSize < 2) ? 0x10000 : (0x10000 / (shadesSize - 1));
-	shades = (guint16 *) calloc(shadesSize, sizeof(guint16));
-	value = 0;
-
-	for (int i = (shadesSize - 1); i >= 0; i--) {
-		shades[i] = value;
-		value += shadeStep;
-		if (value > 0xffff) {
-			value = 0xffff;
-		}
-	}
-	
 	for (uint32_t i = start; i < end; i++) {
-        CompositeComponent *buttonComponent =
-          new CompositeComponent(stepsComponent, TRUE);
+		StepColumnComponent *column =
+		  new StepColumnComponent(stepsComponent, isNote);
+		StepHeaderComponent *header = NULL;
+		SimpleButton *stepLock = NULL;
+		StepPadButton *padBtn = NULL;
+		SimpleButton *slideBtn = NULL;
+		SimpleButton *slideLock = NULL;
 
-		renderUserStep(buttonComponent,
-		  pattern, i, callback, shades,  shadesSize);
-		if (!IS_NOTE(pattern)) {
-			continue;
+		renderUserStep(column, pattern, i, callback, &header, &stepLock, &padBtn);
+		if (isNote) {
+			renderSlide(column, pattern, i, &slideBtn, &slideLock);
 		}
-
-		renderSlide(buttonComponent, pattern, i);
+		column->setWidgets(header, stepLock, padBtn, slideBtn, slideLock);
+#ifdef SIGNALLING
+		signalling.stepColumns = g_slist_append(signalling.stepColumns, column);
+#endif
 	}
 
-	free(shades);
 #ifdef SIGNALLING
 	signalling.bar = bar;
 	signalling.pattern = pattern;
@@ -2005,7 +2694,6 @@ static void render(void)
 	MARK();
 
 	CompositeComponent *stepsComponent = NULL;
-	uint32_t width = 0;
 #ifdef SIGNALLING
 	err_t err;
 	err_t *e = &err;
@@ -2031,9 +2719,12 @@ static void render(void)
 	randomiseButton->setEnabled(FALSE);
 	shiftLeftButton->setEnabled(FALSE);
 	shiftRightButton->setEnabled(FALSE);
-	randomiseSpinButton->setEnabled(live ? FALSE : TRUE);
+	randomiseSlider->setEnabled(live ? FALSE : TRUE);
 	shuffleWithParentButton->setEnabled(live ? FALSE : TRUE);
-	shuffleSpinButton->setEnabled(live ? FALSE : TRUE);
+	if (shuffleRateButton != NULL) {
+		shuffleRateButton->setEnabled(live ? FALSE : TRUE);
+	}
+	shuffleSlider->setEnabled(live ? FALSE : TRUE);
 
 #ifdef SIGNALLING
 #ifdef SIGNALLING_MUX
@@ -2041,8 +2732,8 @@ static void render(void)
 	signalling.rebuild.value = TRUE;
 	signalling.rebuild.criticalSection->exit();
 #endif
-	g_slist_free(signalling.labels); signalling.labels = NULL;
-	signalling.lastLabel = NULL;
+	g_slist_free(signalling.stepColumns); signalling.stepColumns = NULL;
+	signalling.lastColumn = NULL;
 
 	stepsViewport->setStepsComponent(NULL, 0);
 #endif
@@ -2051,8 +2742,11 @@ static void render(void)
 		goto finish;
 	}
 
-	shuffleSpinButton->setValue(ACTUAL_SHUFFLE(current.pattern), NULL);
-	shuffleSpinButton->setEnabled(!SHUFFLING_WITH_PARENT(current.pattern));
+	shuffleSlider->setValue((double) ACTUAL_SHUFFLE(current.pattern), dontSendNotification);
+	shuffleSlider->setEnabled(!SHUFFLING_WITH_PARENT(current.pattern));
+	if (shuffleRateButton != NULL) {
+		shuffleRateButton->setEnabled(!SHUFFLING_WITH_PARENT(current.pattern));
+	}
 
 	if (IS_ROOT(current.pattern)) {
 		shuffleWithParentButton->setEnabled(FALSE);
@@ -2073,18 +2767,17 @@ static void render(void)
 
 	renderSteps(current.pattern, current.bar, stepsComponent);
 
-	width =
-	  (WINDOW_WIDTH / (NR_USERSTEPS_PER_BAR(current.pattern))) <
-	  (width = (WINDOW_WIDTH / 16)) ?
-	  (width * NR_USERSTEPS_PER_BAR(current.pattern)) : WINDOW_WIDTH;
-
-	stepsViewport->setStepsComponent(stepsComponent, width);
+	stepsViewport->setStepsComponent(stepsComponent,
+	  NR_USERSTEPS_PER_BAR(current.pattern));
 
 finish:
 	if ((application.kVstSequencerAudioProcessorEditor != NULL) &&
 	  (application.compositeComponent != NULL)) {
 		layout(application.kVstSequencerAudioProcessorEditor,
 		  application.compositeComponent);
+	}
+	if (headerBar != NULL) {
+		headerBar->repaint();
 	}
 #ifdef SIGNALLING
 	signalling.generation++;
@@ -2410,35 +3103,355 @@ static gboolean isVelocityInUse(pattern_t *pattern, GSList *value)
 	return result;
 }
 
+class ListRowComponent : public CompositeComponent
+{
+public:
+	ListRowComponent(Component *parent, const char *labelText, Colour accentColour)
+	  : CompositeComponent(parent, FALSE), accent(accentColour),
+	    nameLabel(NULL), primaryBtn(NULL), secondaryBtn(NULL)
+	{
+		this->nameLabel = new SimpleLabel(this, labelText);
+		this->nameLabel->setJustificationType(Justification::centredLeft);
+		this->nameLabel->setColour(Label::backgroundColourId, Colours::transparentBlack);
+		this->nameLabel->setFont(Font(FontOptions(13.0f, Font::bold)));
+	}
+
+	void setButtons(SimpleButton *primary, SimpleButton *secondary = NULL) {
+		this->primaryBtn = primary;
+		this->secondaryBtn = secondary;
+	}
+
+	void paint(Graphics& g) override {
+		auto bounds = getLocalBounds().toFloat().reduced(1.0f, 1.0f);
+		g.setColour(Colour(0xff1e242e));
+		g.fillRoundedRectangle(bounds, 5.0f);
+		g.setColour(KTheme::borderSubtle);
+		g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.0f);
+
+		g.setColour(this->accent);
+		g.fillRoundedRectangle(bounds.getX() + 3.0f, bounds.getY() + 5.0f,
+		  3.0f, jmax(0.0f, bounds.getHeight() - 10.0f), 1.5f);
+	}
+
+	void resized() override {
+		auto area = getLocalBounds().reduced(6, 4);
+		area.removeFromLeft(6);
+
+		if (this->secondaryBtn != NULL) {
+			this->secondaryBtn->setBounds(area.removeFromRight(76));
+			area.removeFromRight(4);
+		}
+		if (this->primaryBtn != NULL) {
+			const int primaryW = (this->secondaryBtn != NULL) ? 76 : 96;
+			this->primaryBtn->setBounds(area.removeFromRight(primaryW));
+			area.removeFromRight(6);
+		}
+		if (this->nameLabel != NULL) {
+			this->nameLabel->setBounds(area);
+		}
+	}
+
+private:
+	Colour accent;
+	SimpleLabel *nameLabel;
+	SimpleButton *primaryBtn;
+	SimpleButton *secondaryBtn;
+};
+
+class FixedRowListComponent : public CompositeComponent
+{
+public:
+	static constexpr int kRowHeight = 36;
+	static constexpr int kRowGap = 4;
+	static constexpr int kPadding = 6;
+
+	FixedRowListComponent(const char *emptyHintText)
+	  : CompositeComponent(NULL, TRUE), emptyHint(emptyHintText)
+	{
+	}
+
+	int getPreferredHeight() const {
+		const int count = getNumChildComponents();
+		if (count <= 0) {
+			return 60;
+		}
+		return kPadding * 2 + count * kRowHeight + (count - 1) * kRowGap;
+	}
+
+	void paint(Graphics& g) override {
+		if (getNumChildComponents() == 0) {
+			g.setColour(KTheme::textMuted);
+			g.setFont(Font(FontOptions(13.0f, Font::plain)));
+			g.drawFittedText(this->emptyHint, getLocalBounds().reduced(16),
+			  Justification::centred, 2);
+		}
+	}
+
+	void resized() override {
+		auto area = getLocalBounds().reduced(kPadding, kPadding);
+		const int count = getNumChildComponents();
+		for (int i = 0; i < count; i++) {
+			Component *child = getChildComponent(i);
+			child->setBounds(area.removeFromTop(kRowHeight));
+			area.removeFromTop(kRowGap);
+		}
+	}
+
+private:
+	String emptyHint;
+};
+
+class ScrollableListDialogComponent : public CompositeComponent
+{
+public:
+	ScrollableListDialogComponent(Component *parent, const char *titleText,
+	  const char *emptyHintText)
+	  : CompositeComponent(parent, TRUE), title(titleText),
+	    viewport(NULL), listContent(NULL), actionRow(NULL), footerButton(NULL)
+	{
+		this->viewport = new Viewport();
+		this->viewport->setScrollBarsShown(true, false);
+		this->viewport->setScrollBarThickness(10);
+		this->listContent = new FixedRowListComponent(emptyHintText);
+		this->viewport->setViewedComponent(this->listContent, true);
+		this->addAndMakeVisible(this->viewport);
+	}
+
+	FixedRowListComponent *getListContent() {
+		return this->listContent;
+	}
+
+	CompositeComponent *addActionRow() {
+		this->actionRow = new CompositeComponent(this, FALSE);
+		return this->actionRow;
+	}
+
+	SimpleButton *addFooterButton(const char *text, fnButtonCallback_t cb,
+	  void *data, Colour colour)
+	{
+		this->footerButton = new SimpleButton(this, text, cb, data);
+		styleButton(this->footerButton, colour);
+		return this->footerButton;
+	}
+
+	void paint(Graphics& g) override {
+		auto bounds = getLocalBounds();
+		g.fillAll(KTheme::bgPanel);
+
+		auto headerArea = bounds.removeFromTop(32);
+		g.setColour(KTheme::bgHeader);
+		g.fillRect(headerArea);
+		g.setColour(KTheme::borderSubtle);
+		g.fillRect(0, headerArea.getBottom() - 1, bounds.getWidth(), 1);
+		g.setColour(KTheme::textPrimary);
+		g.setFont(Font(FontOptions(13.5f, Font::bold)));
+		g.drawFittedText(this->title, headerArea.reduced(12, 0),
+		  Justification::centredLeft, 1);
+
+		if (this->viewport != NULL) {
+			auto vpBounds = this->viewport->getBounds().toFloat();
+			g.setColour(KTheme::bgWell);
+			g.fillRoundedRectangle(vpBounds, 6.0f);
+			g.setColour(KTheme::borderSubtle);
+			g.drawRoundedRectangle(vpBounds.reduced(0.5f), 6.0f, 1.0f);
+		}
+	}
+
+	void resized() override {
+		auto area = getLocalBounds();
+		area.removeFromTop(32);
+		auto content = area.reduced(8, 8);
+
+		if (this->footerButton != NULL) {
+			this->footerButton->setBounds(content.removeFromBottom(36));
+			content.removeFromBottom(6);
+		}
+
+		if (this->actionRow != NULL) {
+			this->actionRow->setBounds(content.removeFromBottom(32));
+			content.removeFromBottom(6);
+		}
+
+		if (this->viewport != NULL) {
+			this->viewport->setBounds(content);
+			if (this->listContent != NULL) {
+				const int prefH = this->listContent->getPreferredHeight();
+				const int vpH = jmax(1, content.getHeight());
+				const bool needsScroll = (prefH > vpH);
+				const int contentW = jmax(1, content.getWidth()
+				  - (needsScroll ? this->viewport->getScrollBarThickness() + 2 : 2));
+				this->listContent->setSize(contentW, jmax(vpH - 2, prefH));
+			}
+		}
+	}
+
+private:
+	String title;
+	Viewport *viewport;
+	FixedRowListComponent *listContent;
+	CompositeComponent *actionRow;
+	SimpleButton *footerButton;
+};
+
+static int noteValueToMidi(const noteValue_t *nv)
+{
+	return notes[nv->note].midiValue + (12 * (int) nv->octave) + (nv->sharp ? 1 : 0);
+}
+
+static void midiToNoteValueFields(int midi, uint8_t *outNote,
+  gboolean *outSharp, int8_t *outOctave)
+{
+	static const uint8_t semitoneNote[12] = {
+		NOTE_C, NOTE_C, NOTE_D, NOTE_D, NOTE_E, NOTE_F,
+		NOTE_F, NOTE_G, NOTE_G, NOTE_A, NOTE_A, NOTE_B
+	};
+	static const gboolean semitoneSharp[12] = {
+		FALSE, TRUE, FALSE, TRUE, FALSE, FALSE,
+		TRUE, FALSE, TRUE, FALSE, TRUE, FALSE
+	};
+
+	const int rel = midi - notes[NOTE_C].midiValue;
+	const int oct = (rel >= 0) ? (rel / 12) : -(((-rel) + 11) / 12);
+	const int semi = rel - (oct * 12);
+
+	*outNote = semitoneNote[semi];
+	*outSharp = semitoneSharp[semi];
+	*outOctave = (int8_t) oct;
+}
+
+static gboolean canTransposeNoteValues(pattern_t *pattern, int delta)
+{
+	if ((pattern == NULL) || (!IS_NOTE(pattern)) || (VALUES(pattern) == NULL)) {
+		return FALSE;
+	}
+
+	for (GSList *cur = VALUES(pattern); cur != NULL; cur = g_slist_next(cur)) {
+		const noteValue_t *nv = (const noteValue_t *) cur->data;
+		const int newMidi = noteValueToMidi(nv) + delta;
+		if ((newMidi < 0) || (newMidi > 127)) {
+			return FALSE;
+		}
+	}
+
+	return TRUE;
+}
+
+static void cbTransposeNoteValues(void *data)
+{
+	MARK();
+
+	const int delta = (int) (intptr_t) data;
+	gboolean locked = FALSE;
+	err_t err;
+	err_t *e = &err;
+
+	initErr(e);
+
+	if ((current.pattern == NULL) || (!canTransposeNoteValues(current.pattern, delta))) {
+		return;
+	}
+
+	lock(TRUE);
+	locked = TRUE;
+
+	terror(unsoundPattern(current.pattern, e))
+
+	for (GSList *cur = VALUES(current.pattern); cur != NULL; cur = g_slist_next(cur)) {
+		noteValue_t *nv = (noteValue_t *) cur->data;
+		char oldAuto[32];
+		char newAuto[32];
+
+		snprintf(oldAuto, sizeof(oldAuto), "%c%s %d",
+		  NOTE2CHAR(nv->note), nv->sharp ? "#" : "", (int) nv->octave);
+
+		const int newMidi = noteValueToMidi(nv) + delta;
+		uint8_t newNote = 0;
+		gboolean newSharp = FALSE;
+		int8_t newOctave = 0;
+		midiToNoteValueFields(newMidi, &newNote, &newSharp, &newOctave);
+
+		const bool wasAutoName = (nv->name != NULL) && (strcmp(nv->name, oldAuto) == 0);
+		nv->note = newNote;
+		nv->sharp = newSharp;
+		nv->octave = newOctave;
+
+		if (wasAutoName) {
+			snprintf(newAuto, sizeof(newAuto), "%c%s %d",
+			  NOTE2CHAR(newNote), newSharp ? "#" : "", (int) newOctave);
+			free(nv->name);
+			nv->name = kstrdup(newAuto);
+		}
+	}
+
+	unlock();
+	locked = FALSE;
+
+	render();
+	showDialog(getValuesDialog);
+
+finish:
+	if (locked) {
+		unlock();
+	}
+}
+
 static CompositeComponent *getValuesVelocitiesDialog(
   DialogComponent *dialogComponent, gboolean velocities)
 {
 	MARK();
 
 	GSList *cur = NULL;
-	CompositeComponent *box = NULL;
-	SimpleButton *button = NULL;
-	CompositeComponent *result = new CompositeComponent(dialogComponent, TRUE);
+	const bool isCtrl = (!velocities) && IS_CONTROLLER(current.pattern);
+	const bool isNoteValues = (!velocities) && IS_NOTE(current.pattern);
+	Colour accent = isCtrl ? KTheme::badgeCtrl
+	  : (velocities ? KTheme::playhead : KTheme::badgeNote);
+	ScrollableListDialogComponent *result = new ScrollableListDialogComponent(
+	  dialogComponent,
+	  velocities ? "Velocities" : (isCtrl ? "Controller Values" : "Note Values"),
+	  velocities ? "No velocities yet - click 'Add' below"
+	             : "No values yet - click 'Add' below");
+	FixedRowListComponent *list = result->getListContent();
 
 	for (cur = velocities ? VELOCITIES(current.pattern) :
 	  VALUES(current.pattern); cur != NULL; cur = g_slist_next(cur)) {
 		void *value = cur->data;
-		box = getBoxWithLabel(result, FALSE,
-		  velocities ? (char *) VELOCITY_NAME(value, TYPE(current.pattern)) :
-		  (char *) VALUE_NAME(value, TYPE(current.pattern)));
-		button = getSimpleButton(box, "Edit", velocities ?
+		const char *rowName = velocities
+		  ? (const char *) VELOCITY_NAME(value, TYPE(current.pattern))
+		  : (const char *) VALUE_NAME(value, TYPE(current.pattern));
+		ListRowComponent *row = new ListRowComponent(list, rowName, accent);
+		SimpleButton *editBtn = getSimpleButton(row, "Edit", velocities ?
 		  cbSetupVelocity : cbSetupValue, value);
-		button = getSimpleButton(box, "Delete", velocities ?
+		styleButton(editBtn, KTheme::btnNav);
+		SimpleButton *delBtn = getSimpleButton(row, "Delete", velocities ?
 		  cbDeleteVelocity : cbDeleteValue, cur);
-		button->setEnabled(velocities ?
+		const gboolean canDelete = velocities ?
 		  (!isVelocityInUse(current.pattern, cur)) :
-		  (!isValueInUse(current.pattern, cur)));
+		  (!isValueInUse(current.pattern, cur));
+		styleButton(delBtn, canDelete ? KTheme::lockOn.darker(0.25f) : KTheme::btnFile);
+		delBtn->setEnabled(canDelete);
+		row->setButtons(editBtn, delBtn);
 	}
 
-	button = getSimpleButton(result, "Add",
-	  velocities ? cbSetupVelocity : cbSetupValue, NULL);
+	if (isNoteValues) {
+		CompositeComponent *transposeRow = result->addActionRow();
+		struct { const char *label; int delta; } btns[4] = {
+			{ "-1 Oct",  -12 },
+			{ "-1 Semi", -1  },
+			{ "+1 Semi",  1  },
+			{ "+1 Oct",   12 }
+		};
+		for (int i = 0; i < 4; i++) {
+			SimpleButton *b = getSimpleButton(transposeRow, btns[i].label,
+			  cbTransposeNoteValues, (void *) (intptr_t) btns[i].delta);
+			styleButton(b, KTheme::btnGroove);
+			b->setEnabled(canTransposeNoteValues(current.pattern, btns[i].delta));
+		}
+	}
 
-	dialogComponent->setDialogSize(400, 300);
+	result->addFooterButton("+ Add",
+	  velocities ? cbSetupVelocity : cbSetupValue, NULL, KTheme::btnStruct);
+
+	dialogComponent->setDialogSize(420, isNoteValues ? 400 : 360);
 
 	return result;
 }
@@ -2528,15 +3541,144 @@ finish:
 	return;
 }
 
-static void addBank(CompositeComponent *compositeComponent,
-  uint32_t idx, char *label)
+class PianoRollKeyButton : public SimpleButton
 {
-	MARK();
+public:
+	PianoRollKeyButton(Component *parent, uint32_t bankIdx, const char *noteLabel,
+	  bool isBlackKey, const char *patternName, bool isLiveMode,
+	  fnButtonCallback_t callback, void *data)
+	  : SimpleButton(parent, "", callback, data),
+	    bankIdx(bankIdx), label(noteLabel), blackKey(isBlackKey),
+	    occupied(patternName != NULL), liveMode(isLiveMode),
+	    assignedName(patternName != NULL ? String::fromUTF8(patternName) : String())
+	{
+		setMouseCursor(MouseCursor::PointingHandCursor);
+	}
 
-	getSimpleButton(getBoxWithLabel(
-	  compositeComponent, FALSE, label), live ? "Edit" :
-	  (banks[idx] == NULL) ? "Place" : "Replace", live ?
-	  cbEditFromBank : cbAssignToBank, GUINT_TO_POINTER(idx))->setEnabled(live ? (banks[idx] != NULL) : TRUE);
+	void paintButton(Graphics& g, bool isHighlighted, bool isDown) override
+	{
+		auto bounds = getLocalBounds().toFloat().reduced(1.0f, 0.5f);
+		const float alpha = isEnabled() ? 1.0f : 0.38f;
+		const float keyColW = 108.0f;
+
+		auto keyRect = bounds.withWidth(keyColW);
+		auto laneRect = bounds.withLeft(keyRect.getRight() + 2.0f);
+
+		// Right-hand lane background
+		Colour laneBg = this->occupied ? Colour(0xff232a36) : Colour(0xff161a22);
+		if (isDown && isEnabled()) {
+			laneBg = laneBg.darker(0.15f);
+		} else if (isHighlighted && isEnabled()) {
+			laneBg = this->occupied ? Colour(0xff2c3545) : Colour(0xff1f2632);
+		}
+		g.setColour(laneBg.withAlpha(alpha));
+		g.fillRoundedRectangle(laneRect, 4.0f);
+
+		g.setColour((isHighlighted && isEnabled()
+		  ? KTheme::playheadGlow : (this->occupied ? KTheme::playhead.withAlpha(0.7f) : KTheme::borderSubtle)).withAlpha(alpha));
+		g.drawRoundedRectangle(laneRect, 4.0f, this->occupied ? 1.2f : 0.8f);
+
+		// Left-hand piano key (white or black key)
+		if (this->blackKey) {
+			// White-key gutter behind black key
+			g.setColour(Colour(0xff282f3c).withAlpha(alpha));
+			g.fillRoundedRectangle(keyRect, 3.0f);
+
+			auto blackRect = keyRect.reduced(1.5f, 2.0f).withTrimmedRight(18.0f);
+			Colour bkCol = this->occupied ? Colour(0xff382518) : Colour(0xff0d1016);
+			if (isDown && isEnabled()) {
+				bkCol = KTheme::playhead.darker(0.2f);
+			} else if (isHighlighted && isEnabled()) {
+				bkCol = Colour(0xff252b36);
+			}
+			g.setColour(bkCol.withAlpha(alpha));
+			g.fillRoundedRectangle(blackRect, 3.0f);
+			g.setColour((this->occupied ? KTheme::playhead : KTheme::borderBright).withAlpha(alpha));
+			g.drawRoundedRectangle(blackRect, 3.0f, 1.0f);
+
+			g.setColour((this->occupied ? KTheme::playheadGlow : KTheme::textPrimary).withAlpha(alpha));
+			g.setFont(Font(FontOptions(11.5f, Font::bold)));
+			g.drawFittedText(this->label, blackRect.reduced(6, 0).toNearestInt(),
+			  Justification::centredLeft, 1);
+		} else {
+			Colour wkCol = this->occupied ? Colour(0xffe7d5c0) : Colour(0xffcfd6e2);
+			if (isDown && isEnabled()) {
+				wkCol = KTheme::playheadGlow;
+			} else if (isHighlighted && isEnabled()) {
+				wkCol = Colours::white;
+			}
+			g.setColour(wkCol.withAlpha(alpha));
+			g.fillRoundedRectangle(keyRect, 3.0f);
+			g.setColour((this->occupied ? KTheme::playhead : Colour(0xff8e99aa)).withAlpha(alpha));
+			g.drawRoundedRectangle(keyRect, 3.0f, 1.0f);
+
+			g.setColour(KTheme::textDark.withAlpha(alpha));
+			g.setFont(Font(FontOptions(12.0f, Font::bold)));
+			g.drawFittedText(this->label, keyRect.reduced(8, 0).toNearestInt(),
+			  Justification::centredLeft, 1);
+		}
+
+		// Occupied status & pattern name in lane
+		auto textArea = laneRect.reduced(10.0f, 2.0f).toNearestInt();
+		const char *actionStr = this->liveMode ? "Edit" : (this->occupied ? "Replace" : "Assign");
+		if (isHighlighted && isEnabled()) {
+			auto badge = textArea.removeFromRight(68).reduced(0, 3);
+			g.setColour(this->occupied ? KTheme::playhead : KTheme::btnStruct.brighter(0.25f));
+			g.fillRoundedRectangle(badge.toFloat(), 4.0f);
+			g.setColour(this->occupied ? KTheme::textDark : KTheme::textPrimary);
+			g.setFont(Font(FontOptions(11.0f, Font::bold)));
+			g.drawFittedText(actionStr, badge, Justification::centred, 1);
+			textArea.removeFromRight(6);
+		}
+
+		if (this->occupied) {
+			g.setColour(KTheme::playheadGlow.withAlpha(alpha));
+			g.fillEllipse((float) textArea.getX(),
+			  (float) textArea.getCentreY() - 3.5f, 7.0f, 7.0f);
+			textArea.removeFromLeft(13);
+			g.setColour(KTheme::textPrimary.withAlpha(alpha));
+			g.setFont(Font(FontOptions(12.5f, Font::bold)));
+			g.drawFittedText(this->assignedName, textArea,
+			  Justification::centredLeft, 1);
+		} else {
+			g.setColour(KTheme::textMuted.withAlpha(0.55f * alpha));
+			g.setFont(Font(FontOptions(11.5f, Font::plain)));
+			g.drawFittedText(this->liveMode ? "Empty" : "Click key to assign",
+			  textArea, Justification::centredLeft, 1);
+		}
+	}
+
+private:
+	uint32_t bankIdx;
+	String label;
+	bool blackKey;
+	bool occupied;
+	bool liveMode;
+	String assignedName;
+};
+
+static void formatBankKeyLabel(uint32_t bankIdx, char *buf, size_t bufSize,
+  bool *outBlackKey)
+{
+	static const char *names[12] = {
+		"C", "C#", "D", "D#", "E", "F",
+		"F#", "G", "G#", "A", "A#", "B"
+	};
+	static const bool isBlack[12] = {
+		false, true, false, true, false, false,
+		true, false, true, false, true, false
+	};
+
+	const int semitone = (int) (bankIdx % 12u);
+	const int octave = BANK_OCTAVE_MIN + (int) (bankIdx / 12u);
+	if (octave > 0) {
+		snprintf(buf, bufSize, "%s+%d", names[semitone], octave);
+	} else {
+		snprintf(buf, bufSize, "%s%d", names[semitone], octave);
+	}
+	if (outBlackKey != NULL) {
+		*outBlackKey = isBlack[semitone];
+	}
 }
 
 static CompositeComponent *getBanksDialog(
@@ -2544,36 +3686,39 @@ static CompositeComponent *getBanksDialog(
 {
 	MARK();
 
-	char label[10];
-	uint32_t i = 0;
-	uint32_t idx = 0;
-	uint32_t octave = 0;
-	CompositeComponent *result = new CompositeComponent(dialogComponent, TRUE);
+	ScrollableListDialogComponent *result = new ScrollableListDialogComponent(
+	  dialogComponent,
+	  live ? "Live Banks (C-2 to B+2) - Select to Edit"
+	       : "Assign Pattern to Piano Key (C-2 to B+2)",
+	  "No banks");
+	FixedRowListComponent *list = result->getListContent();
 
-	while (i < NR_BANKS) {
-		snprintf(label, sizeof(label), "%c%u",
-		  NOTE2CHAR(notes[idx].name), octave);
-		addBank(result, i, label);
+	// Display highest key (B+2, bank 59) at top down to lowest key (C-2, bank 0) at bottom
+	for (int i = NR_BANKS - 1; i >= 0; i--) {
+		const uint32_t idx = (uint32_t) i;
+		char label[16];
+		bool isBlack = false;
+		formatBankKeyLabel(idx, label, sizeof(label), &isBlack);
 
-		if (!notes[idx].sharpable) {
-			goto carryOn;
-		}
+		pattern_t *assigned = (pattern_t *) banks[idx];
+		const char *patternName = (assigned != NULL)
+		  ? ((NAME(assigned) != NULL) ? NAME(assigned) : "<pattern>")
+		  : NULL;
 
-		i++;
-		snprintf(label, sizeof(label), "%c#%u",
-		  NOTE2CHAR(notes[idx].name), octave);
-		addBank(result, i, label);
-
-carryOn:
-		i++;
-		idx++;
-		idx %= ARRAY_SIZE(notes);
-		if (idx == 0) {
-			octave++;
-		}
+		PianoRollKeyButton *keyBtn = new PianoRollKeyButton(
+		  list, idx, label, isBlack, patternName, live != 0,
+		  live ? cbEditFromBank : cbAssignToBank, GUINT_TO_POINTER(idx));
+		keyBtn->setEnabled(live ? (assigned != NULL) : TRUE);
 	}
 
-	dialogComponent->setDialogSize(400, 300);
+	dialogComponent->setDialogSize(460, 440);
+
+	// Center scroll around C0 (bank 24, row index 35 from top)
+	if (Viewport *vp = dynamic_cast<Viewport *>(list->getParentComponent())) {
+		const int c0Row = (NR_BANKS - 1) - 24;
+		const int y = jmax(0, c0Row * (FixedRowListComponent::kRowHeight + FixedRowListComponent::kRowGap) - 140);
+		vp->setViewPosition(0, y);
+	}
 
 	return result;
 }
@@ -2583,9 +3728,11 @@ static CompositeComponent *getPatternListDialog(
 {
 	MARK();
 
-	SimpleButton *button = NULL;
-	CompositeComponent *box = NULL;
-	CompositeComponent *result = new CompositeComponent(dialogComponent, TRUE);
+	ScrollableListDialogComponent *result = new ScrollableListDialogComponent(
+	  dialogComponent,
+	  (patternList.hideMe != NULL) ? "Siblings" : "Children",
+	  "No patterns yet - click '+ Add' below");
+	FixedRowListComponent *list = result->getListContent();
 
 	for (GSList *cur = (GSList *) CHILDREN(patternList.parent); cur != NULL;
 	  cur = g_slist_next(cur)) {
@@ -2595,15 +3742,27 @@ static CompositeComponent *getPatternListDialog(
 			continue;
 		}
 
-		box = getBoxWithLabel(result, FALSE, NAME(pattern));
-		button = getSimpleButton(box, "Enter", cbEnterPattern, pattern);
-		button = getSimpleButton(box, "Delete", cbDeletePattern, cur);
-		button->setEnabled((CHILDREN(pattern) == NULL));
+		Colour accent = IS_NOTE(pattern) ? KTheme::badgeNote
+		  : (IS_CONTROLLER(pattern) ? KTheme::badgeCtrl : KTheme::badgeDummy);
+		const char *tag = IS_NOTE(pattern) ? "NOTE"
+		  : (IS_CONTROLLER(pattern) ? "CC" : "DUMMY");
+		char rowText[160];
+		snprintf(rowText, sizeof(rowText), "%s   [%s]",
+		  (NAME(pattern) != NULL) ? NAME(pattern) : "?", tag);
+
+		ListRowComponent *row = new ListRowComponent(list, rowText, accent);
+		SimpleButton *enterBtn = getSimpleButton(row, "Enter", cbEnterPattern, pattern);
+		styleButton(enterBtn, KTheme::btnNav);
+		SimpleButton *delBtn = getSimpleButton(row, "Delete", cbDeletePattern, cur);
+		const gboolean canDelete = (CHILDREN(pattern) == NULL);
+		styleButton(delBtn, canDelete ? KTheme::lockOn.darker(0.25f) : KTheme::btnFile);
+		delBtn->setEnabled(canDelete);
+		row->setButtons(enterBtn, delBtn);
 	}
 
-	button = getSimpleButton(result, "Add", cbAddPattern, NULL);
+	result->addFooterButton("+ Add", cbAddPattern, NULL, KTheme::btnStruct);
 
-	dialogComponent->setDialogSize(400, 300);
+	dialogComponent->setDialogSize(420, 360);
 
 	return result;
 }
@@ -2710,7 +3869,7 @@ static void cbLoad(void *data)
 
 		initErr(e);
 
-		if ((!initialised) || (file == File())) {
+		if ((!initialised) || live || (patterns.root == NULL) || (file == File())) {
 			return;
 		}
 
@@ -2783,7 +3942,7 @@ static void cbStore(void *data)
 
 		initErr(e);
 
-		if ((!initialised) || (file == File())) {
+		if ((!initialised) || (current.pattern == NULL) || (file == File())) {
 			return;
 		}
 
@@ -2819,6 +3978,10 @@ static void cbShuffleWithParent(void *data)
 {
 	MARK();
 
+	if (live || (current.pattern == NULL)) {
+		return;
+	}
+
 	gboolean locked = FALSE;
 
 	lock(TRUE);
@@ -2826,6 +3989,7 @@ static void cbShuffleWithParent(void *data)
 
 	if (current.pattern->shufflingWithParent) {
 		SHUFFLE(current.pattern) = ACTUAL_SHUFFLE(current.pattern);
+		SHUFFLE_RATE(current.pattern) = ACTUAL_SHUFFLE_RATE(current.pattern);
 	}
 	current.pattern->shufflingWithParent = !current.pattern->shufflingWithParent;
 	render();
@@ -2836,21 +4000,47 @@ finish:
 	}
 }
 
+static void cbShuffleRate(void *data)
+{
+	MARK();
+
+	ignoreUnused(data);
+
+	if (live || (current.pattern == NULL)) {
+		return;
+	}
+
+	lock(TRUE);
+	SHUFFLE_RATE(current.pattern) =
+	  (SHUFFLE_RATE(current.pattern) == SHUFFLE_RATE_8TH)
+	    ? SHUFFLE_RATE_16TH : SHUFFLE_RATE_8TH;
+	unlock();
+
+	render();
+}
+
 static void cbShuffleChanged(void)
 {
 	MARK();
+
+	if (live || (current.pattern == NULL) || (shuffleSlider == NULL)) {
+		return;
+	}
 
 	gboolean locked = FALSE;
 
 	lock(TRUE);
 	locked = TRUE;
 
-	SHUFFLE(current.pattern) = shuffleSpinButton->getValue();
-	//render(); ?
+	SHUFFLE(current.pattern) =
+	  (int8_t) jlimit(-100, 100, (int) std::lround(shuffleSlider->getValue()));
 
-finish:
 	if (locked) {
 		unlock();
+	}
+
+	if (headerBar != NULL) {
+		headerBar->repaint();
 	}
 }
 
@@ -2977,12 +4167,12 @@ static void cbRandomise(void *data)
 {
 	MARK();
 
-	if (randomising) {
+	if (randomising || (current.pattern == NULL) || (randomiseSlider == NULL)) {
 		goto finish;
 	}
 	randomising = TRUE;
 	randomise(current.pattern, current.bar,
-	  randomiseSpinButton->value);
+	  (uint8_t) jlimit(0, 100, (int) std::lround(randomiseSlider->getValue())));
 
 	render();
 
@@ -3005,42 +4195,79 @@ static CompositeComponent *getCentreBox(CompositeComponent *compositeComponent)
 	CompositeComponent *box = getBox(result, FALSE);
 
 	parentOrModeButton = getSimpleButton(box, "Parent!", cbParentOrMode, NULL);
+	styleButton(parentOrModeButton, KTheme::btnNav);
 	topOrAssignOrEditButton =
 	  getSimpleButton(box, "Top!", cbTopOrAssignOrEdit, NULL);
+	styleButton(topOrAssignOrEditButton, KTheme::btnNav);
 
 	promoteButton = getSimpleButton(box, "Promote", cbPromote, NULL);
+	styleButton(promoteButton, KTheme::btnNav);
 
 	loadStoreBox = getBox(box, TRUE);
 
 	loadButton = getSimpleButton(loadStoreBox, "Load ...", cbLoad, NULL);
+	styleButton(loadButton, KTheme::btnFile);
 	storeButton = getSimpleButton(loadStoreBox, "Store ...", cbStore, NULL);
+	styleButton(storeButton, KTheme::btnFile);
 
 	barsAndStepsPerBarBox = getBox(box, TRUE);
 
 	barsButton = getSimpleButton(barsAndStepsPerBarBox, "Bars ...", cbBars, NULL);
+	styleButton(barsButton, KTheme::btnStruct);
 	stepsPerBarButton =
 	  getSimpleButton(barsAndStepsPerBarBox, "Steps per Bar ...", cbStepsPerBar, NULL);
+	styleButton(stepsPerBarButton, KTheme::btnStruct);
 
 	shuffleBox = getBox(box, TRUE);
 
-	shuffleWithParentButton = getSimpleButton(shuffleBox, "Shuffle:", cbShuffleWithParent, NULL);
+	{
+		CompositeComponent *shuffleTopRow = getBox(shuffleBox, FALSE);
+		shuffleWithParentButton = getSimpleButton(shuffleTopRow, "Parent: OFF", cbShuffleWithParent, NULL);
+		styleButton(shuffleWithParentButton, KTheme::btnGroove);
+		shuffleRateButton = getSimpleButton(shuffleTopRow, "1/16", cbShuffleRate, NULL);
+		styleButton(shuffleRateButton, KTheme::btnGroove);
+	}
 
-	shuffleSpinButton = getSpinButton(shuffleBox, 0, 100, 50, NULL, NULL, TRUE, cbShuffleChanged);
+	shuffleSlider = new Slider(Slider::LinearBar, Slider::TextBoxBelow);
+	shuffleSlider->setRange(-100.0, 100.0, 1.0);
+	shuffleSlider->setValue(0.0, dontSendNotification);
+	shuffleSlider->textFromValueFunction = [](double v) {
+		const int iv = (int) std::lround(v);
+		if (iv > 0) {
+			return "+" + String(iv) + "%";
+		}
+		return String(iv) + "%";
+	};
+	shuffleSlider->setTextBoxIsEditable(true);
+	shuffleSlider->onValueChange = []() { cbShuffleChanged(); };
+	shuffleBox->addAndMakeVisible(shuffleSlider);
 
 	box = getBox(result, FALSE);
 	childrenButton = getSimpleButton(box, "Children ...", cbChildren, NULL);
+	styleButton(childrenButton, KTheme::btnNav);
 	siblingsButton = getSimpleButton(box, "Siblings ...", cbSiblings, NULL);
+	styleButton(siblingsButton, KTheme::btnNav);
 	previousButton = getSimpleButton(box, "Previous", cbPrevious, NULL);
+	styleButton(previousButton, KTheme::btnStruct);
 	nextButton = getSimpleButton(box, "Next", cbNext, NULL);
-	valuesBox =getBox(box, TRUE);
+	styleButton(nextButton, KTheme::btnStruct);
+	valuesBox = getBox(box, TRUE);
 	valuesButton = getSimpleButton(valuesBox, "Values ...", cbValues, NULL);
+	styleButton(valuesButton, KTheme::btnValues);
 	velocitiesButton =
 	  getSimpleButton(valuesBox, "Velocities ...", cbVelocities, NULL);
+	styleButton(velocitiesButton, KTheme::btnValues);
 	randomisationBox = getBox(box, TRUE);
 
 	randomiseButton =
 	  getSimpleButton(randomisationBox, "Randomise!", cbRandomise, NULL);
-	randomiseSpinButton = getSpinButton(randomisationBox, 0, 100, 50);
+	styleButton(randomiseButton, KTheme::btnGroove);
+	randomiseSlider = new Slider(Slider::LinearBar, Slider::TextBoxBelow);
+	randomiseSlider->setRange(0.0, 100.0, 1.0);
+	randomiseSlider->setValue(50.0, dontSendNotification);
+	randomiseSlider->setTextValueSuffix("%");
+	randomiseSlider->setTextBoxIsEditable(true);
+	randomisationBox->addAndMakeVisible(randomiseSlider);
 
 	return result;
 }
@@ -3053,7 +4280,9 @@ static CompositeComponent *getLowestBox(
 	CompositeComponent *result = getBox(compositeComponent, FALSE);
 
 	shiftLeftButton = getSimpleButton(result, "<< SHIFT", cbShiftLeft, NULL);
+	styleButton(shiftLeftButton, KTheme::btnShift);
 	shiftRightButton = getSimpleButton(result, "SHIFT >>", cbShiftRight, NULL);
+	styleButton(shiftRightButton, KTheme::btnShift);
 
 	return result;
 }
@@ -3061,26 +4290,86 @@ static CompositeComponent *getLowestBox(
 static CompositeComponent *getLowerBox(CompositeComponent *compositeComponent)
 {
 	MARK();
-    
-    CompositeComponent *result =
-      getBox(compositeComponent, TRUE);
 
+	CompositeComponent *result = getBox(compositeComponent, TRUE);
 	stepsViewport = new StepsViewport(result);
 
 	return result;
 }
+
+class MainLayoutComponent : public CompositeComponent
+{
+public:
+	MainLayoutComponent(Component *parent)
+	  : CompositeComponent(parent, TRUE),
+	    header(NULL), toolbar(NULL), gridArea(NULL), footer(NULL)
+	{
+	}
+
+	void setSections(HeaderBarComponent *h, CompositeComponent *tb,
+	  CompositeComponent *grid, CompositeComponent *ft)
+	{
+		this->header = h;
+		this->toolbar = tb;
+		this->gridArea = grid;
+		this->footer = ft;
+	}
+
+	void paint(Graphics& g) override {
+		g.fillAll(KTheme::bgCanvas);
+		if (this->toolbar != NULL) {
+			auto tbBounds = this->toolbar->getBounds().toFloat().expanded(2.0f);
+			g.setColour(KTheme::bgPanel);
+			g.fillRoundedRectangle(tbBounds, 6.0f);
+			g.setColour(KTheme::borderSubtle);
+			g.drawRoundedRectangle(tbBounds.reduced(0.5f), 6.0f, 1.0f);
+		}
+	}
+
+	void resized() override {
+		auto area = getLocalBounds();
+		const int headerH = 36;
+		const int footerH = 36;
+		const int toolbarH = jlimit(110, 152, (area.getHeight() * 24) / 100);
+
+		if (this->header != NULL) {
+			this->header->setBounds(area.removeFromTop(headerH));
+		}
+
+		auto content = area.reduced(8, 6);
+		if (this->toolbar != NULL) {
+			this->toolbar->setBounds(content.removeFromTop(toolbarH).reduced(2, 2));
+		}
+		content.removeFromTop(6);
+		if (this->footer != NULL) {
+			this->footer->setBounds(content.removeFromBottom(footerH));
+		}
+		content.removeFromBottom(6);
+		if (this->gridArea != NULL) {
+			this->gridArea->setBounds(content);
+		}
+	}
+
+private:
+	HeaderBarComponent *header;
+	CompositeComponent *toolbar;
+	CompositeComponent *gridArea;
+	CompositeComponent *footer;
+};
 
 static CompositeComponent *getApplicationContainer(
   KVstSequencerAudioProcessorEditor *kVstSequencerAudioProcessorEditor)
 {
 	MARK();
 
-	CompositeComponent *result =
-	  getBox(application.kVstSequencerAudioProcessorEditor, TRUE);
+	MainLayoutComponent *result =
+	  new MainLayoutComponent(kVstSequencerAudioProcessorEditor);
 
-	getCentreBox(result);
-	getLowerBox(result);
-	getLowestBox(result);
+	headerBar = new HeaderBarComponent(result);
+	CompositeComponent *toolbar = getCentreBox(result);
+	CompositeComponent *grid = getLowerBox(result);
+	CompositeComponent *footer = getLowestBox(result);
+	result->setSections(headerBar, toolbar, grid, footer);
 
 	return result;
 }
@@ -3099,11 +4388,16 @@ static void setup(KVstSequencerAudioProcessorEditor
 	signalling.rebuild.criticalSection = new CriticalSection();
 #endif
 #endif
+	kLookAndFeel = std::make_unique<KSequencerLookAndFeel>();
+	kVstSequencerAudioProcessorEditor->setLookAndFeel(kLookAndFeel.get());
+
 	application.kVstSequencerAudioProcessorEditor =
 	  kVstSequencerAudioProcessorEditor;
 	application.compositeComponent =
 	  getApplicationContainer(kVstSequencerAudioProcessorEditor);
 
+	kVstSequencerAudioProcessorEditor->setResizable(true, true);
+	kVstSequencerAudioProcessorEditor->setResizeLimits(760, 500, 1920, 1200);
 	kVstSequencerAudioProcessorEditor->setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
 
 finish:
@@ -3117,13 +4411,22 @@ static void teardown(KVstSequencerAudioProcessorEditor *editor)
 	activeFileChooser.reset();
 	destroyDialog();
 
-	editor->deleteAllChildren();
-	application.compositeComponent = NULL;
-#ifdef SIGNALLING
-	if (signalling.labels != NULL) {
-		g_slist_free(signalling.labels); signalling.labels = NULL;
+	if (application.compositeComponent != NULL) {
+		delete application.compositeComponent;
+		application.compositeComponent = NULL;
 	}
-	signalling.lastLabel = NULL;
+	editor->setLookAndFeel(NULL);
+	kLookAndFeel.reset();
+	headerBar = NULL;
+	stepsViewport = NULL;
+	shuffleRateButton = NULL;
+	shuffleSlider = NULL;
+	randomiseSlider = NULL;
+#ifdef SIGNALLING
+	if (signalling.stepColumns != NULL) {
+		g_slist_free(signalling.stepColumns); signalling.stepColumns = NULL;
+	}
+	signalling.lastColumn = NULL;
 #ifdef SIGNALLING_MUX
 	delete signalling.rebuild.criticalSection;
 	signalling.rebuild.criticalSection = NULL;
@@ -3165,9 +4468,7 @@ void KVstSequencerAudioProcessorEditor::paint (Graphics& g)
 {
 	MARK();
 
-    g.fillAll(Colours::white);
-    g.setColour(Colours::black);
-    g.setFont(15.0f);
+	g.fillAll(KTheme::bgCanvas);
 }
 
 void KVstSequencerAudioProcessorEditor::resized()
@@ -3200,6 +4501,7 @@ static void runDialog(DialogComponent *dialogComponent)
 	destroyDialog();
 
 	launchOptions.dialogTitle = "kVstSequencer";
+	launchOptions.dialogBackgroundColour = KTheme::bgPanel;
 	launchOptions.content.setOwned(dialogComponent);
 	layout(dialogComponent, dialogComponent->getCompositeComponent());
 	activeDialogComponent = dialogComponent;
@@ -3212,6 +4514,8 @@ static void runDialog(DialogComponent *dialogComponent)
 		if (application.compositeComponent != NULL) {
 			application.compositeComponent->setEnabled(TRUE);
 		}
+	} else if (kLookAndFeel != NULL) {
+		dialogWindow->setLookAndFeel(kLookAndFeel.get());
 	}
 }
 

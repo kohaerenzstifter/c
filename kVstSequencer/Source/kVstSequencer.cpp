@@ -1275,7 +1275,7 @@ void loadStorePattern(pattern_t **pattern, void *stream,
 		// find out pattern version
 		if (patternType > patternTypeController) {
 			version = patternType;
-			terror(failIfFalse((version == CURRENT_VERSION)))
+			terror(failIfFalse(((version == VERSION_SHUFFLE) || (version == VERSION_SHUFFLE_RATE))))
 			terror(readWriteStream(&TYPE(p), sizeof(TYPE(p)), stream, TRUE, e))
 		} else {
 			version = patternTypeController;
@@ -1286,9 +1286,26 @@ void loadStorePattern(pattern_t **pattern, void *stream,
 		terror(readWriteStream(&TYPE(p), sizeof(TYPE(p)), stream, FALSE, e))
 	}
 
-	if (version > patternTypeController) {
+	if (version >= VERSION_SHUFFLE) {
 		terror(readWriteStream(((void *) &SHUFFLING_WITH_PARENT(p)), sizeof(SHUFFLING_WITH_PARENT(p)), stream, load, e))
 		terror(readWriteStream(((void *) &SHUFFLE(p)), sizeof(SHUFFLE(p)), stream, load, e))
+		if (load) {
+			if (SHUFFLE(p) < -100) {
+				SHUFFLE(p) = -100;
+			} else if (SHUFFLE(p) > 100) {
+				SHUFFLE(p) = 100;
+			}
+		}
+	}
+
+	if (version >= VERSION_SHUFFLE_RATE) {
+		terror(readWriteStream(((void *) &SHUFFLE_RATE(p)), sizeof(SHUFFLE_RATE(p)), stream, load, e))
+		if (load) {
+			SHUFFLE_RATE(p) = (SHUFFLE_RATE(p) == SHUFFLE_RATE_8TH)
+			  ? SHUFFLE_RATE_8TH : SHUFFLE_RATE_16TH;
+		}
+	} else if (load) {
+		SHUFFLE_RATE(p) = SHUFFLE_RATE_16TH;
 	}
 
 	if (!IS_DUMMY(p)) {

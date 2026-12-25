@@ -66,7 +66,12 @@ versionType_t and patternType_t have to be aliases
 for serialisation reasons; for details, see loadStorePattern().
 */
 typedef patternType_t versionType_t;
-#define CURRENT_VERSION ((versionType_t) (patternTypeController + 1))
+#define VERSION_SHUFFLE ((versionType_t) (patternTypeController + 1))
+#define VERSION_SHUFFLE_RATE ((versionType_t) (patternTypeController + 2))
+#define CURRENT_VERSION VERSION_SHUFFLE_RATE
+
+#define SHUFFLE_RATE_16TH 0
+#define SHUFFLE_RATE_8TH  1
 
 #define NOTE_C 0
 #define NOTE_D 1
@@ -85,7 +90,10 @@ typedef patternType_t versionType_t;
   ((n) == NOTE_A) ? 'a' : \
   'b'
 
-#define NR_BANKS 12
+#define BANK_OCTAVE_MIN (-2)
+#define BANK_OCTAVE_MAX 2
+#define BANK_BASE_MIDI 0
+#define NR_BANKS 60
 
 typedef struct {
 	char *name;
@@ -154,7 +162,8 @@ struct pattern {
 	uint32_t bars;
 	uint32_t stepsPerBar;
 	gboolean shufflingWithParent;
-	uint8_t shuffle;
+	int8_t shuffle;
+	uint8_t shuffleRate;
 	union {
 		struct {
 			struct {
@@ -182,21 +191,6 @@ struct pattern {
 	};
 };
 
-typedef struct {
-	uint8_t channel;
-	double ppqPosition;
-	noteOrControllerType_t noteOrControllerType;
-	union {
-		struct {
-			noteEventStep_t *noteEventStep;
-		} noteType;
-		struct {
-			pattern_t *pattern;
-			controllerEventStep_t *controllerEventStep;
-		} controllerType;
-	};
-} shuffled_t;
-
 #define SEGFAULT_POINTER (kVstAbortPointer())
 #define SEGFAULT_NUMBER (kVstAbortNumber())
 #define SEGFAULT_BOOLEAN (kVstAbortBoolean())
@@ -215,8 +209,9 @@ typedef struct {
 
 #define SHUFFLING_WITH_PARENT(p) ((p)->shufflingWithParent)
 #define SHUFFLE(p) ((p)->shuffle)
-#define ACTUAL_SHUFFLE(p) \
-  (SHUFFLING_WITH_PARENT((p)) ? getShuffle(PARENT((p))) : (p)->shuffle)
+#define SHUFFLE_RATE(p) ((p)->shuffleRate)
+#define ACTUAL_SHUFFLE(p) (getShuffle((p)))
+#define ACTUAL_SHUFFLE_RATE(p) (getShuffleRate((p)))
 #define PTR_CHILDREN(p) (&((p)->children))
 #define CHILDREN(p) (*PTR_CHILDREN((p)))
 #define PTR_VALUES(p) (IS_DUMMY((p)) ? ((GSList **) SEGFAULT_POINTER) : \
@@ -418,12 +413,6 @@ VARIABLE( \
   { NULL } \
 )
 
-VARIABLE( \
-  kVstListHolder_t, \
-  shuffledEvents, \
-  { NULL } \
-)
-
 void freeControllerValue(controllerValue_t *controllerValue);
 void freeNoteValue(noteValue_t *noteValue);
 void lockUserStep(pattern_t *pattern, uint32_t idx);
@@ -468,7 +457,9 @@ void loadStorePattern(pattern_t **pattern,
 void setLive(pattern_t *newRoot, err_t *e);
 void lock(gboolean deleteShuffled);
 void unlock(void);
-uint8_t getShuffle(pattern_t *pattern);
+int8_t getShuffle(pattern_t *pattern);
+uint8_t getShuffleRate(pattern_t *pattern);
+double warpPpqForShuffle(double ppq, int8_t shufflePct, uint8_t shuffleRate);
 
 #ifdef __cplusplus
 }
