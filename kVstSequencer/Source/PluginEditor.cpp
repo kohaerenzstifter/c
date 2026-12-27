@@ -438,6 +438,7 @@ struct KEditorContext
 		void *ptr;
 	} numberPicker;
 	std::unique_ptr<FileChooser> activeFileChooser;
+	TextEditor *bankNameEntry;
 
 	KEditorContext(KVstSequencerAudioProcessor& p, KVstSequencerAudioProcessorEditor *ed)
 	  : processor(p),
@@ -472,7 +473,8 @@ struct KEditorContext
 	    randomiseSlider(NULL),
 	    shiftLeftButton(NULL),
 	    shiftRightButton(NULL),
-	    numberPicker{NULL, NULL, NULL, NULL, NULL}
+	    numberPicker{NULL, NULL, NULL, NULL, NULL},
+	    bankNameEntry(NULL)
 	{
 	}
 };
@@ -537,6 +539,7 @@ private:
 #define shiftRightButton (kVstActiveEditor->shiftRightButton)
 #define numberPicker (kVstActiveEditor->numberPicker)
 #define activeFileChooser (kVstActiveEditor->activeFileChooser)
+#define bankNameEntry (kVstActiveEditor->bankNameEntry)
 
 static void styleButton(Button *button, Colour colour)
 {
@@ -639,9 +642,15 @@ public:
 				g.drawFittedText("Play MIDI notes C-2 - B+2 to switch pattern banks, or click 'Go Unlive and Edit ...'",
 				  inner.reduced(0, 8), Justification::centredTop, 2);
 			} else {
+				String rootTitle = "Root Pattern (<TOP>)";
+				if ((current.pattern != NULL) && (NAME(current.pattern) != NULL)
+				  && (NAME(current.pattern)[0] != '\0')
+				  && (strcmp(NAME(current.pattern), "<TOP>") != 0)) {
+					rootTitle = "Root Pattern: " + String::fromUTF8(NAME(current.pattern));
+				}
 				g.setColour(KTheme::textPrimary);
 				g.setFont(Font(FontOptions(17.0f, Font::bold)));
-				g.drawFittedText("Root Pattern (<TOP>)", inner.removeFromTop(inner.getHeight() / 2),
+				g.drawFittedText(rootTitle, inner.removeFromTop(inner.getHeight() / 2),
 				  Justification::centredBottom, 1);
 				g.setColour(KTheme::textMuted);
 				g.setFont(Font(FontOptions(13.5f, Font::plain)));
@@ -1512,6 +1521,7 @@ DialogComponent::~DialogComponent()
 	KEditorScope scope(this->ctx);
 	if (activeDialogComponent == this) {
 		activeDialogComponent = NULL;
+		bankNameEntry = NULL;
 		if (application.compositeComponent != NULL) {
 			application.compositeComponent->setEnabled(TRUE);
 		}
@@ -3286,7 +3296,7 @@ public:
 	ScrollableListDialogComponent(Component *parent, const char *titleText,
 	  const char *emptyHintText)
 	  : CompositeComponent(parent, TRUE), title(titleText),
-	    viewport(NULL), listContent(NULL), actionRow(NULL), footerButton(NULL)
+	    topRow(NULL), viewport(NULL), listContent(NULL), actionRow(NULL), footerButton(NULL)
 	{
 		this->viewport = new Viewport();
 		this->viewport->setScrollBarsShown(true, false);
@@ -3294,6 +3304,13 @@ public:
 		this->listContent = new FixedRowListComponent(emptyHintText);
 		this->viewport->setViewedComponent(this->listContent, true);
 		this->addAndMakeVisible(this->viewport);
+	}
+
+	void setTopRow(Component *row) {
+		this->topRow = row;
+		if (row != NULL) {
+			this->addAndMakeVisible(row);
+		}
 	}
 
 	FixedRowListComponent *getListContent() {
@@ -3341,6 +3358,11 @@ public:
 		area.removeFromTop(32);
 		auto content = area.reduced(8, 8);
 
+		if (this->topRow != NULL) {
+			this->topRow->setBounds(content.removeFromTop(30));
+			content.removeFromTop(6);
+		}
+
 		if (this->footerButton != NULL) {
 			this->footerButton->setBounds(content.removeFromBottom(36));
 			content.removeFromBottom(6);
@@ -3366,6 +3388,7 @@ public:
 
 private:
 	String title;
+	Component *topRow;
 	Viewport *viewport;
 	FixedRowListComponent *listContent;
 	CompositeComponent *actionRow;
@@ -3587,12 +3610,29 @@ static void cbAssignToBank(void *data)
 	MARK();
 
 	uint32_t idx = GPOINTER_TO_UINT(data);
+	String customName = (bankNameEntry != NULL) ? bankNameEntry->getText().trim() : String();
+	bankNameEntry = NULL;
 
 	if (((pattern_t *) banks[idx]) != NULL) {
 		freePattern(((pattern_t *) banks[idx]));
 	}
 
-	banks[idx] = clonePattern(current.pattern);
+	pattern_t *cloned = clonePattern(current.pattern);
+	if (cloned != NULL) {
+		free(NAME(cloned));
+		if (customName.isNotEmpty()) {
+			NAME(cloned) = kstrdup(customName.toRawUTF8());
+			lock(FALSE);
+			if (current.pattern != NULL) {
+				free(NAME(current.pattern));
+				NAME(current.pattern) = kstrdup(customName.toRawUTF8());
+			}
+			unlock();
+		} else {
+			NAME(cloned) = kstrdup("<TOP>");
+		}
+	}
+	banks[idx] = cloned;
 
 	render();
 
@@ -3760,10 +3800,86 @@ static void formatBankKeyLabel(uint32_t bankIdx, char *buf, size_t bufSize,
 	}
 }
 
+class BankNameRowComponent : public Component
+{
+public:
+	BankNameRowComponent(const String& initialName)
+	  : label(NULL), editor(NULL)
+	{
+		this->label = new SimpleLabel(this, "Bank name:");
+		this->label->setJustificationType(Justification::centredLeft);
+		this->editor = new TextEditor();
+		this->editor->setFont(Font(FontOptions(13.0f, Font::plain)));
+		this->editor->setTextToShowWhenEmpty("Optional name (defaults to child patterns)", KTheme::textMuted);
+		this->editor->setText(initialName, false);
+		this->addAndMakeVisible(this->editor);
+	}
+
+	~BankNameRowComponent() override {
+		delete this->editor;
+		delete this->label;
+	}
+
+	TextEditor *getEditor() {
+		return this->editor;
+	}
+
+	void resized() override {
+		auto area = getLocalBounds();
+		this->label->setBounds(area.removeFromLeft(84));
+		area.removeFromLeft(6);
+		this->editor->setBounds(area);
+	}
+
+private:
+	SimpleLabel *label;
+	TextEditor *editor;
+};
+
+static String formatBankDisplayName(pattern_t *bank)
+{
+	if (bank == NULL) {
+		return String();
+	}
+
+	const char *rootName = NAME(bank);
+	const bool hasCustomName = (rootName != NULL) && (rootName[0] != '\0')
+	  && (strcmp(rootName, "<TOP>") != 0);
+
+	String childrenSummary;
+	uint32_t childCount = 0;
+	for (GSList *cur = (GSList *) CHILDREN(bank); cur != NULL;
+	  cur = g_slist_next(cur)) {
+		pattern_t *child = (pattern_t *) cur->data;
+		if (childCount > 0) {
+			childrenSummary += ", ";
+		}
+		childrenSummary += ((NAME(child) != NULL) && (NAME(child)[0] != '\0'))
+		  ? String::fromUTF8(NAME(child)) : String("<unnamed>");
+		childCount++;
+	}
+
+	if (hasCustomName) {
+		String result = String::fromUTF8(rootName);
+		if (childCount > 0) {
+			result += "  [" + childrenSummary + "]";
+		}
+		return result;
+	}
+
+	if (childCount > 0) {
+		return childrenSummary;
+	}
+
+	return String("(empty pattern)");
+}
+
 static CompositeComponent *getBanksDialog(
   DialogComponent *dialogComponent)
 {
 	MARK();
+
+	bankNameEntry = NULL;
 
 	ScrollableListDialogComponent *result = new ScrollableListDialogComponent(
 	  dialogComponent,
@@ -3771,6 +3887,18 @@ static CompositeComponent *getBanksDialog(
 	       : "Assign Pattern to Piano Key (C-2 to B+2)",
 	  "No banks");
 	FixedRowListComponent *list = result->getListContent();
+
+	if (!live) {
+		String initialName;
+		if ((current.pattern != NULL) && (NAME(current.pattern) != NULL)
+		  && (NAME(current.pattern)[0] != '\0')
+		  && (strcmp(NAME(current.pattern), "<TOP>") != 0)) {
+			initialName = String::fromUTF8(NAME(current.pattern));
+		}
+		BankNameRowComponent *nameRow = new BankNameRowComponent(initialName);
+		result->setTopRow(nameRow);
+		bankNameEntry = nameRow->getEditor();
+	}
 
 	// Display highest key (B+2, bank 59) at top down to lowest key (C-2, bank 0) at bottom
 	for (int i = NR_BANKS - 1; i >= 0; i--) {
@@ -3780,8 +3908,9 @@ static CompositeComponent *getBanksDialog(
 		formatBankKeyLabel(idx, label, sizeof(label), &isBlack);
 
 		pattern_t *assigned = (pattern_t *) banks[idx];
+		String displayName = formatBankDisplayName(assigned);
 		const char *patternName = (assigned != NULL)
-		  ? ((NAME(assigned) != NULL) ? NAME(assigned) : "<pattern>")
+		  ? displayName.toRawUTF8()
 		  : NULL;
 
 		PianoRollKeyButton *keyBtn = new PianoRollKeyButton(
@@ -3790,7 +3919,7 @@ static CompositeComponent *getBanksDialog(
 		keyBtn->setEnabled(live ? (assigned != NULL) : TRUE);
 	}
 
-	dialogComponent->setDialogSize(460, 440);
+	dialogComponent->setDialogSize(480, live ? 440 : 480);
 
 	// Center scroll around C0 (bank 24, row index 35 from top)
 	if (Viewport *vp = dynamic_cast<Viewport *>(list->getParentComponent())) {
