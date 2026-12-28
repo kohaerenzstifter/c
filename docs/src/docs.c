@@ -76,6 +76,7 @@ struct _context {
 	completionFunc_t completionFunc;
 	GetLine *gl;
 	command_t *commands;
+	historyGroup_t historyGroup;
 
 	char *viewCommand;
 	char *baseDir;
@@ -1184,8 +1185,22 @@ finish:
 	return result;
 }
 
+static void setHistoryGroup(context_t *context, historyGroup_t historyGroup)
+{
+	context->historyGroup = historyGroup;
+	if (context->gl == NULL) {
+		return;
+	}
+	if (historyGroup == HISTORY_NONE) {
+		gl_toggle_history(context->gl, 0);
+	} else {
+		gl_toggle_history(context->gl, 1);
+		gl_group_history(context->gl, (unsigned) historyGroup);
+	}
+}
+
 void commandLoop(context_t *context, char *prompt,
-		command_t *commands, err_t *e)
+		command_t *commands, historyGroup_t historyGroup, err_t *e)
 {
 	char *commandString = NULL;
 	GList *args = NULL;
@@ -1195,9 +1210,11 @@ void commandLoop(context_t *context, char *prompt,
 	gboolean argsValid = FALSE;
 	gboolean quit = FALSE;
 	command_t *commandsBackup = NULL;
+	historyGroup_t historyGroupBackup = context->historyGroup;
 
 	commandsBackup = context->commands;
 	context->commands = commands;
+	setHistoryGroup(context, historyGroup);
 
 	for(;;) {
 		if (args != NULL) {
@@ -1231,6 +1248,7 @@ void commandLoop(context_t *context, char *prompt,
 	}
 
 finish:
+	setHistoryGroup(context, historyGroupBackup);
 	if (commandsBackup != NULL) {
 		context->commands = commandsBackup;
 	}
@@ -1840,7 +1858,7 @@ static gboolean tagYesNo(context_t *context, char *tagName,
 
 	for(;;) {
 		free(input); input = NULL;
-		terror(input = getPlainInput(context, prompt, e))
+		terror(input = getPlainInput(context, prompt, HISTORY_NONE, e))
 		if (strcmp(input, "") == 0) {
 			break;
 		}
@@ -1917,15 +1935,18 @@ static void freeYearMonthDay(yearMonthDay_t *yearMonthDay)
 	}
 }
 
-char *getPlainInput(context_t *context, char *prompt, err_t *e)
+char *getPlainInput(context_t *context, char *prompt,
+		historyGroup_t historyGroup, err_t *e)
 {
 	char *result = NULL;
 	completionFunc_t completionFunc = NULL;
+	historyGroup_t historyGroupBackup = context->historyGroup;
 	char *line = NULL;
 	char *nl = NULL;
 
 	completionFunc = context->completionFunc;
 	context->completionFunc = NULL;
+	setHistoryGroup(context, historyGroup);
 
 	terror(failIfFalse((line = gl_get_line(context->gl, prompt,
 			NULL, -1)) != NULL))
@@ -1937,6 +1958,7 @@ char *getPlainInput(context_t *context, char *prompt, err_t *e)
 	result = strdup(line);
 
 finish:
+	setHistoryGroup(context, historyGroupBackup);
 	context->completionFunc = completionFunc;
 	return result;
 }
@@ -1994,11 +2016,12 @@ int main(int argc, char *argv[])
 	setlocale(LC_CTYPE, "");
 	terror(readData(&context, e))
 
-	terror(failIfFalse(((gl = new_GetLine(1024, 2048)) != NULL)))
+	terror(failIfFalse(((gl = new_GetLine(1024, 16384)) != NULL)))
 	context.gl = gl;
+	context.historyGroup = HISTORY_MAIN;
 	gl_customize_completion(gl, &context, &match_fn);
 
-	terror(commandLoop(&context, "$ ", commands, e))
+	terror(commandLoop(&context, "$ ", commands, HISTORY_MAIN, e))
 
 finish:
 

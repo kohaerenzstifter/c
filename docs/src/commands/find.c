@@ -172,14 +172,14 @@ gboolean cmdFind(context_t *context, GList *args)
 
 	baseDir = getBaseDir(context);
 
-	terror(input = getPlainInput(context, "enter date$ ", e))
+	terror(input = getPlainInput(context, "enter date$ ", HISTORY_FIND_DATE, e))
 	if (input[0] != '\0') {
 		terror(date = parseDate(input, e))
 	}
 
 	//terror(tagLoop(context, ignoreTagFunc, tagYesFunc, e))
 
-	terror(commandLoop(context, "find $ ", commands, e))
+	terror(commandLoop(context, "find $ ", commands, HISTORY_FIND, e))
 	terror(docs = findDocs(context, tags, date, e))
 
 	for (cur = docs; cur != NULL; cur = g_list_next(cur)) {
@@ -198,7 +198,7 @@ gboolean cmdFind(context_t *context, GList *args)
 		doAccept = FALSE;
 		for(;;) {
 			free(input); input = NULL;
-			terror(input = getPlainInput(context, prompt, e))
+			terror(input = getPlainInput(context, prompt, HISTORY_NONE, e))
 			if (strcmp(input, "") == 0) {
 				break;
 			}

@@ -378,7 +378,7 @@ void doEditDocument(context_t *context, char *docName)
 	document = docName;
 	prompt = g_strdup_printf("edit %s$ ", document);
 
-	terror(commandLoop(context, prompt, commands, e))
+	terror(commandLoop(context, prompt, commands, HISTORY_EDIT, e))
 
 finish:
 	free(prompt);

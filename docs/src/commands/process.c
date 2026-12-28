@@ -404,7 +404,7 @@ finish:
 
 	for(;;) {
 		free(input); input = NULL;
-		terror(input = getPlainInput(context, "Enter date(s) or \"done\"$ ", e))
+		terror(input = getPlainInput(context, "Enter date(s) or \"done\"$ ", HISTORY_PROCESS_DATE, e))
 		if (strcmp(input, "done") == 0) {
 			break;
 		}
@@ -438,7 +438,7 @@ finish:
 	} while (suggested);
 
 	prompt = g_strdup_printf("process more?$ ");
-	terror(commandLoop(context, prompt, processMoreCommands, e))
+	terror(commandLoop(context, prompt, processMoreCommands, HISTORY_PROCESS_MORE, e))
 	result = !doProcessMore;
 
 	terror(setProcessed(context, docName, e))

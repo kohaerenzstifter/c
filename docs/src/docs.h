@@ -32,11 +32,22 @@ typedef struct _date {
 	int day;
 } date_t;
 
+typedef enum _historyGroup {
+	HISTORY_NONE = -1,
+	HISTORY_MAIN = 0,
+	HISTORY_FIND,
+	HISTORY_FIND_DATE,
+	HISTORY_EDIT,
+	HISTORY_SUBMIT,
+	HISTORY_PROCESS_DATE,
+	HISTORY_PROCESS_MORE
+} historyGroup_t;
+
 GList *getCompletionsGeneric(context_t *context, const char *line,
 		getNextTokenFunc_t getNextToken);
 void freeSimpleList(GList *freeMe);
 void commandLoop(context_t *context, char *prompt,
-		command_t *commands, err_t *e);
+		command_t *commands, historyGroup_t historyGroup, err_t *e);
 
 GList *getDocNames(context_t *context);
 gboolean documentExists(context_t *context, char *name, err_t *e);
@@ -64,7 +75,8 @@ char *getUnprocessed(context_t *context);
 void editDocument(context_t *context, char *docName);
 date_t *parseDate(char *parseMe, err_t *e);
 void setProcessed(context_t *context, char *docName, err_t *e);
-char *getPlainInput(context_t *context, char *prompt, err_t *e);
+char *getPlainInput(context_t *context, char *prompt,
+		historyGroup_t historyGroup, err_t *e);
 void tagLoop(context_t *context, ignoreTagFunc_t ignoreTagFunc,
 		tagYesFunc_t tagYesFunc, GList *tags, gboolean getTags, err_t *e);
 GList *findDocs(context_t *context, GList *tags, date_t *date, err_t *e);

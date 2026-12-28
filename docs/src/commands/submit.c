@@ -460,7 +460,7 @@ static void submitSingle(context_t *context, char *submitMe)
 	submitting = submitMe;
 
 	prompt = g_strdup_printf("submit %s$ ", submitMe);
-	terror(commandLoop(context, prompt, commands, e))
+	terror(commandLoop(context, prompt, commands, HISTORY_SUBMIT, e))
 
 finish:
 	free(prompt);
