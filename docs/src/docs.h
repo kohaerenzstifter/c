@@ -87,4 +87,7 @@ GList *cloneStringList(GList *cloneMe);
 void showStringList(GList *showMe);
 GList *getTagSuggestions(context_t *context, GList *haveTags,
 		date_t *date, err_t *e);
+void runQuoted1(err_t *e, const char *cmdPrefix, const char *arg1);
+void runQuoted2(err_t *e, const char *cmdPrefix,
+		const char *arg1, const char *arg2);
 #endif /* DOCS_H_ */

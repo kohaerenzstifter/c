@@ -204,12 +204,17 @@ GList *getCompletionsSubmit(context_t *context, const char *line)
 static void doLink(context_t *context, char *document, err_t *e)
 {
 	char *baseDir = NULL;
+	gchar *target = NULL;
+	gchar *linkPath = NULL;
 
 	baseDir = getBaseDir(context);
+	target = g_strdup_printf("../encrypted/%s", document);
+	linkPath = g_strdup_printf("%s/unencrypted/%s", baseDir, document);
 
-	terror(runSync(e, "ln -s ../encrypted/%s %s/unencrypted/%s",
-			document, baseDir, document))
+	terror(runQuoted2(e, "ln -s", target, linkPath))
 finish:
+	g_free(target);
+	g_free(linkPath);
 	return;
 }
 
@@ -219,22 +224,26 @@ static void doSubmit(context_t *context, char *sourceName,
 	char *baseDir = NULL;
 	char *targetDir = NULL;
 	char *sourceDir = NULL;
+	gchar *srcPath = NULL;
+	gchar *dstPath = NULL;
 
 	baseDir = getBaseDir(context);
 	targetDir = encrypted ? g_strdup_printf("%s/encrypted",
 			baseDir) : g_strdup_printf("%s/unencrypted",
 			baseDir);
 	sourceDir = g_strdup_printf("%s/submit", baseDir);
+	srcPath = g_strdup_printf("%s/%s", sourceDir, sourceName);
+	dstPath = g_strdup_printf("%s/%s", targetDir, targetName);
 
-	terror(runSync(e, "mv %s/%s %s/%s",
-			sourceDir, sourceName,
-			targetDir, targetName))
+	terror(runQuoted2(e, "mv", srcPath, dstPath))
 	setHighest(context, highest);
 	addDoc(context, targetName, encrypted);
 	if (encrypted) {
 		terror(doLink(context, targetName, e))
 	}
 finish:
+	g_free(srcPath);
+	g_free(dstPath);
 	free(sourceDir);
 	free(targetDir);
 	return;
@@ -270,7 +279,7 @@ static void cmdSubmitAllTargetDir(context_t *context, gboolean encrypted)
 			//won't handle these...
 			continue;
 		}
-		extension = strchr(dirent->d_name, '.');
+		extension = strrchr(dirent->d_name, '.');
 		highest++;
 		nextName = extension != NULL ?
 				g_strdup_printf("%d%s", highest, extension) :
@@ -368,7 +377,7 @@ static gboolean cmdSubmitEncrypted(context_t *context, GList *args)
 
 	terror(highest = getHighest(context, e))
 	highest++;
-	period = strchr(submitting, '.');
+	period = strrchr(submitting, '.');
 	nextName = (period != NULL) ?
 			g_strdup_printf("%d%s", highest, period) :
 			g_strdup_printf("%d", highest);
@@ -411,7 +420,7 @@ static gboolean cmdSubmitUnencrypted(context_t *context, GList *args)
 
 	terror(highest = getHighest(context, e))
 	highest++;
-	period = strchr(submitting, '.');
+	period = strrchr(submitting, '.');
 	nextName = (period != NULL) ?
 			g_strdup_printf("%d%s", highest, period) :
 			g_strdup_printf("%d", highest);

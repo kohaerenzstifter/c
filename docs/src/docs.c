@@ -163,16 +163,16 @@ date_t *parseDate(char *parseMe, err_t *e)
 
 	dateTokens = g_strsplit(parseMe, ":", 3);
 	terror(failIfFalse(*dateTokens[0] != '\0'))
-	year = strtoul(dateTokens[0], &endptr, 0);
+	year = strtoul(dateTokens[0], &endptr, 10);
 	terror(failIfFalse((*endptr) == '\0'))
 	if (dateTokens[1] != NULL) {
 		terror(failIfFalse(*dateTokens[1] != '\0'))
-		month = strtoul(dateTokens[1], &endptr, 0);
+		month = strtoul(dateTokens[1], &endptr, 10);
 		terror(failIfFalse(*endptr == '\0'))
 		terror(failIfFalse((month > 0)&&(month < 13)))
 		if (dateTokens[2] != NULL) {
 			terror(failIfFalse(*dateTokens[2] != '\0'))
-			day = strtoul(dateTokens[2], &endptr, 0);
+			day = strtoul(dateTokens[2], &endptr, 10);
 			terror(failIfFalse(*endptr == '\0'))
 			terror(failIfFalse((day > 0)&&(day < 32)))
 		}
@@ -319,12 +319,33 @@ finish:
 	return result;
 }
 
+void runQuoted1(err_t *e, const char *cmdPrefix, const char *arg1)
+{
+	gchar *q1 = g_shell_quote(arg1);
+	terror(runSync(e, "%s %s", cmdPrefix, q1))
+finish:
+	g_free(q1);
+}
+
+void runQuoted2(err_t *e, const char *cmdPrefix,
+		const char *arg1, const char *arg2)
+{
+	gchar *q1 = g_shell_quote(arg1);
+	gchar *q2 = g_shell_quote(arg2);
+	terror(runSync(e, "%s %s %s", cmdPrefix, q1, q2))
+finish:
+	g_free(q1);
+	g_free(q2);
+}
+
 void setProcessed(context_t *context, char *docName, err_t *e)
 {
 	GList *link = NULL;
 	char *baseDir = NULL;
 	GList *cur = NULL;
 	document_t *document = NULL;
+	gchar *target = NULL;
+	gchar *linkPath = NULL;
 
 	baseDir = getBaseDir(context);
 
@@ -337,12 +358,15 @@ void setProcessed(context_t *context, char *docName, err_t *e)
 		}
 	}
 
-	failIfFalse(link != NULL);
+	terror(failIfFalse(link != NULL))
 	context->unprocessedDocuments =
 			g_list_delete_link(context->unprocessedDocuments, link);
-	terror(runSync(e, "ln -s ../unencrypted/%s %s/processed/%s",
-			docName, baseDir, docName))
+	target = g_strdup_printf("../unencrypted/%s", docName);
+	linkPath = g_strdup_printf("%s/processed/%s", baseDir, docName);
+	terror(runQuoted2(e, "ln -s", target, linkPath))
 finish:
+	g_free(target);
+	g_free(linkPath);
 	return;
 }
 
@@ -441,10 +465,8 @@ finish:
 		for (cur = result; cur != NULL; cur = g_list_next(cur)) {
 			document = g_hash_table_lookup(context->allDocuments, cur->data);
 			terror(failIfFalse(document != NULL))
-			if (document->allDates != NULL) {
-				if (!hasDate(context, cur->data, date, FALSE)) {
-					continue;
-				}
+			if (!hasDate(context, cur->data, date, FALSE)) {
+				continue;
 			}
 			tmp = g_list_append(tmp, strdup(cur->data));
 		}
@@ -579,27 +601,37 @@ void doDate(context_t *context, char *docName, date_t *date, err_t *e)
 
 	document->allDates = g_list_append(document->allDates, yearMonthDay);
 	yearMonthDay->documents = g_list_append(yearMonthDay->documents, document);
-	if (date->type == YEAR) {
-		terror(runSync(e, "mkdir -p %s/years/%d", baseDir, date->year))
-		terror(runSync(e, "ln -s ../../unencrypted/%s %s/years/%d/%s",
-				docName, baseDir, date->year, docName))
-	} else {
-		if (date->type == MONTH) {
-			terror(runSync(e, "mkdir -p %s/years/%d/%d",
-					baseDir, date->year, date->month))
-			terror(runSync(e, "ln -s ../../../unencrypted/%s %s/years/%d/%d/%s",
-					docName, baseDir, date->year,
-					date->month, docName))
+	{
+		gchar *dirPath = NULL;
+		gchar *target = NULL;
+		gchar *linkPath = NULL;
+
+		if (date->type == YEAR) {
+			dirPath = g_strdup_printf("%s/years/%d", baseDir, date->year);
+			target = g_strdup_printf("../../unencrypted/%s", docName);
+			linkPath = g_strdup_printf("%s/years/%d/%s",
+					baseDir, date->year, docName);
+		} else if (date->type == MONTH) {
+			dirPath = g_strdup_printf("%s/years/%d/%d",
+					baseDir, date->year, date->month);
+			target = g_strdup_printf("../../../unencrypted/%s", docName);
+			linkPath = g_strdup_printf("%s/years/%d/%d/%s",
+					baseDir, date->year, date->month, docName);
 		} else {
-			terror(runSync(e, "mkdir -p %s/years/%d/%d/%d",
-					baseDir, date->year,
-					date->month, date->day))
-			terror(runSync(e, "ln -s "
-					"../../../../unencrypted/%s %s/years/%d/%d/%d/%s",
-					docName, baseDir, date->year,
-					date->month, date->day,
-					docName))
+			dirPath = g_strdup_printf("%s/years/%d/%d/%d",
+					baseDir, date->year, date->month, date->day);
+			target = g_strdup_printf("../../../../unencrypted/%s", docName);
+			linkPath = g_strdup_printf("%s/years/%d/%d/%d/%s",
+					baseDir, date->year, date->month, date->day, docName);
 		}
+		runQuoted1(e, "mkdir -p", dirPath);
+		if (!hasFailed(e)) {
+			runQuoted2(e, "ln -s", target, linkPath);
+		}
+		g_free(dirPath);
+		g_free(target);
+		g_free(linkPath);
+		terror(failIfFalse(!hasFailed(e)))
 	}
 
 finish:
@@ -660,21 +692,21 @@ void doUndate(context_t *context, char *docName, date_t *date, err_t *e)
 	theYearMonthDay->documents =
 			g_list_delete_link(theYearMonthDay->documents, link);
 
-	if (date->type == YEAR) {
-		terror(runSync(e, "rm -rf %s/years/%d/%s",
-				baseDir, date->year, docName))
-	} else {
-		if (date->type == MONTH) {
-			terror(runSync(e, "rm -rf %s/years/%d/%d/%s",
-					baseDir, date->year,
-					date->month, docName))
+	{
+		gchar *linkPath = NULL;
+		if (date->type == YEAR) {
+			linkPath = g_strdup_printf("%s/years/%d/%s",
+					baseDir, date->year, docName);
+		} else if (date->type == MONTH) {
+			linkPath = g_strdup_printf("%s/years/%d/%d/%s",
+					baseDir, date->year, date->month, docName);
 		} else {
-			terror(runSync(e, "rm -rf "
-					"%s/years/%d/%d/%d/%s",
-					baseDir, date->year,
-					date->month, date->day,
-					docName))
+			linkPath = g_strdup_printf("%s/years/%d/%d/%d/%s",
+					baseDir, date->year, date->month, date->day, docName);
 		}
+		runQuoted1(e, "rm -f", linkPath);
+		g_free(linkPath);
+		terror(failIfFalse(!hasFailed(e)))
 	}
 finish:
 	return;
@@ -746,10 +778,13 @@ void doTag(context_t *context, char *docName, char *tagName, err_t *e)
 		tag = NULL;
 	}
 	if (tag == NULL) {
+		gchar *tagDir = g_strdup_printf("%s/tags/%s", baseDir, tagName);
 		tag = calloc(1, sizeof(tag_t));
 		tag->name = strdup(tagName);
 
-		terror(runSync(e, "mkdir %s/tags/%s", baseDir, tagName))
+		runQuoted1(e, "mkdir -p", tagDir);
+		g_free(tagDir);
+		terror(failIfFalse(!hasFailed(e)))
 	} else {
 		link = g_list_find(context->allTags, tag);
 		context->allTags = g_list_delete_link(context->allTags, link);
@@ -762,8 +797,15 @@ void doTag(context_t *context, char *docName, char *tagName, err_t *e)
 	tag->allDocuments = g_list_append(tag->allDocuments, document);
 	context->allTags = g_list_insert_sorted(context->allTags, tag, &compareTags);
 
-	terror(runSync(e, "ln -s ../../unencrypted/%s %s/tags/%s/%s",
-			docName, baseDir, tagName, docName))
+	{
+		gchar *target = g_strdup_printf("../../unencrypted/%s", docName);
+		gchar *linkPath = g_strdup_printf("%s/tags/%s/%s",
+				baseDir, tagName, docName);
+		runQuoted2(e, "ln -s", target, linkPath);
+		g_free(target);
+		g_free(linkPath);
+		terror(failIfFalse(!hasFailed(e)))
+	}
 finish:
 	return;
 }
@@ -775,6 +817,7 @@ void doUntag(context_t *context, char *docName, char *tagName, err_t *e)
 	document_t *document = NULL;
 	char *baseDir = NULL;
 	GList *link = NULL;
+	gchar *linkPath = NULL;
 
 	baseDir = getBaseDir(context);
 
@@ -783,6 +826,7 @@ void doUntag(context_t *context, char *docName, char *tagName, err_t *e)
 		if (strcmp(tag->name, tagName) == 0) {
 			break;
 		}
+		tag = NULL;
 	}
 	terror(failIfFalse(tag != NULL))
 	document = g_hash_table_lookup(context->allDocuments, docName);
@@ -802,8 +846,10 @@ void doUntag(context_t *context, char *docName, char *tagName, err_t *e)
 
 	context->allTags = g_list_insert_sorted(context->allTags, tag, &compareTags);
 
-	terror(runSync(e, "rm -rf %s/tags/%s/%s", baseDir, tagName, docName))
+	linkPath = g_strdup_printf("%s/tags/%s/%s", baseDir, tagName, docName);
+	terror(runQuoted1(e, "rm -f", linkPath))
 finish:
+	g_free(linkPath);
 	return;
 }
 
@@ -833,12 +879,13 @@ gboolean getNextTokenNoTokens(GList *tokens, GList **options,
 {
 	gboolean result = FALSE;
 
+	if (options != NULL) {
+		*options = NULL;
+	}
 	if ((tokens != NULL)||(haveMore)) {
 		result = FALSE;
-		options = NULL;
 	} else {
 		result = TRUE;
-		options = NULL;
 	}
 
 	return result;
@@ -865,6 +912,7 @@ GList *getArgList(const char *commandString)
 
 	vector = g_strsplit(commandString, " ", -1);
 	result = fixArgVector(vector);
+	g_strfreev(vector);
 	return result;
 }
 
@@ -948,7 +996,7 @@ GList *getCompletionsGeneric(context_t *context, const char *line,
 
 	argList = getArgList(line);
 	lineLength = strlen(line);
-	lastComplete = ((line[lineLength - 1] == ' ')||
+	lastComplete = ((lineLength == 0)||(line[lineLength - 1] == ' ')||
 			(argList == NULL));
 	if (lastComplete) {
 		mayHitEnter = getNextToken(argList, &optionsList, !lastComplete);
@@ -966,6 +1014,9 @@ GList *getCompletionsGeneric(context_t *context, const char *line,
 
 	result = complete(context, start, offset_word_start,
 			optionsList, mayHitEnter);
+	if (argList != NULL) {
+		freeSimpleList(argList);
+	}
 	if (optionsList != NULL) {
 		freeSimpleList(optionsList);
 	}
@@ -990,7 +1041,7 @@ static command_t *findCommand(char *commandString, command_t *commands)
 	for (i = 0; commands[i].func != NULL; i++) {
 		command = &commands[i];
 		for (j = 0; command->aliases[j] != NULL; j++) {
-			if (strcmp(commandString, command->aliases[j]) == 0) {
+			if (strcmp(commandName, command->aliases[j]) == 0) {
 				result = command;
 				break;
 			}
@@ -1323,6 +1374,9 @@ static void readTag(context_t *context, char *name, err_t *e)
 	context->allTags =
 			g_list_insert_sorted(context->allTags, tag, &compareTags); tag = NULL;
 finish:
+	if (dir != NULL) {
+		closedir(dir);
+	}
 	if (tag != NULL) {
 		freeTag(tag);
 	}
@@ -1339,7 +1393,7 @@ static gboolean isDay(int year, int month, char *name)
 	if (*name == '\0') {
 		goto finish;
 	}
-	dayNumber = strtoul(name, &endptr, 0);
+	dayNumber = strtoul(name, &endptr, 10);
 	if (*endptr != '\0') {
 		goto finish;
 	}
@@ -1370,7 +1424,7 @@ static void readDay(context_t *context, yearMonthDay_t *month,
 	year = month->parent;
 
 	terror(failIfFalse(*name != '\0'))
-	dayNumber = strtoul(name, &endptr, 0);
+	dayNumber = strtoul(name, &endptr, 10);
 	terror(failIfFalse(*endptr == '\0'))
 	dirName = g_strdup_printf("%s/years/%d/%d/%s", baseDir,
 			year->year.value, month->month.value, name);
@@ -1451,7 +1505,7 @@ static void readMonth(context_t *context, yearMonthDay_t *year,
 	baseDir = getBaseDir(context);
 
 	terror(failIfFalse(*name != '\0'))
-	monthNumber = strtoul(name, &endptr, 0);
+	monthNumber = strtoul(name, &endptr, 10);
 	terror(failIfFalse(*endptr == '\0'))
 	dirName = g_strdup_printf("%s/years/%d/%s", baseDir,
 			year->year.value, name);
@@ -1505,7 +1559,7 @@ static gboolean isMonth(char *name)
 	if (*name == '\0') {
 		goto finish;
 	}
-	monthNumber = strtoul(name, &endptr, 0);
+	monthNumber = strtoul(name, &endptr, 10);
 	if (*endptr != '\0') {
 		goto finish;
 	}
@@ -1531,7 +1585,7 @@ static void readYear(context_t *context, char *name, err_t *e)
 	baseDir = getBaseDir(context);
 
 	terror(failIfFalse(*name != '\0'))
-	yearNumber = strtoul(name, &endptr, 0);
+	yearNumber = strtoul(name, &endptr, 10);
 	terror(failIfFalse(*endptr == '\0'))
 	dirName = g_strdup_printf("%s/years/%s", baseDir, name);
 
@@ -1715,6 +1769,7 @@ finish:
 	}
 	free(processedDir);
 	free(unencryptedDir);
+	free(encryptedDir);
 	free(tagsDir);
 	free(yearsDir);
 }
@@ -1763,6 +1818,9 @@ int readHighest(context_t *context, err_t *e)
 		}
 	}
 finish:
+	if (dir != NULL) {
+		closedir(dir);
+	}
 	free(dirName);
 	return result;
 }
@@ -1788,17 +1846,15 @@ void setHighest(context_t *context, int highest)
 
 void addDoc(context_t *context, char *addMe, gboolean encrypted)
 {
-	err_t error;
-	err_t *e = &error;
 	document_t *document = NULL;
-
-	initErr(e);
 
 	document = calloc(1, sizeof(document_t));
 	document->name = strdup(addMe);
 	document->encrypted = encrypted;
 	g_hash_table_insert(context->allDocuments,
 			strdup(document->name), document);
+	context->unprocessedDocuments =
+			g_list_append(context->unprocessedDocuments, document);
 
 	return;
 }
@@ -1811,12 +1867,15 @@ char *getViewCommand(context_t *context)
 static void doView(context_t *context, char *path, err_t *e)
 {
 	char *viewCommand = NULL;
+	gchar *quotedPath = NULL;
 
 	viewCommand = getViewCommand(context);
+	quotedPath = g_shell_quote(path);
 
-	terror(runSync(e, "%s %s &> /dev/null", viewCommand, path))
+	terror(runSync(e, "%s %s >/dev/null 2>&1 &", viewCommand, quotedPath))
 
 finish:
+	g_free(quotedPath);
 	return;
 }
 
@@ -1826,6 +1885,7 @@ void view(context_t *context, char *docName, err_t *e)
 	char path[PATH_MAX];
 
 	document = g_hash_table_lookup(context->allDocuments, docName);
+	terror(failIfFalse(document != NULL))
 
 	snprintf(path, sizeof(path), "%s/%s/%s", context->baseDir,
 			document->encrypted ? "encrypted" : "unencrypted", docName);
@@ -1933,6 +1993,7 @@ static void freeYearMonthDay(yearMonthDay_t *yearMonthDay)
 	if (list != NULL) {
 		g_list_free(list);
 	}
+	free(yearMonthDay);
 }
 
 char *getPlainInput(context_t *context, char *prompt,

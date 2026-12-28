@@ -94,7 +94,7 @@ gboolean validateArgsProcess(GList *args, context_t *context)
 	if (*((char *) args->data) == '\0') {
 		goto finish;
 	}
-	if (strtoul(args->data, &endptr, 0) == 0) {
+	if (strtoul(args->data, &endptr, 10) == 0) {
 		result = FALSE;
 		goto finish;
 	}
@@ -122,7 +122,7 @@ GList *getCompletionsProcess(context_t *context, const char *line)
 			result = FALSE;
 			goto finish;
 		}
-		if (strtoul(tokens->data, &endptr, 0) == 0) {
+		if (strtoul(tokens->data, &endptr, 10) == 0) {
 			result = FALSE;
 			goto finish;
 		}
@@ -480,7 +480,7 @@ gboolean cmdProcess(context_t *context, GList *args)
 		if (*((char *) args->data) == '\0') {
 			goto finish;
 		}
-		number = strtoul(args->data, &endptr, 0);
+		number = strtoul(args->data, &endptr, 10);
 		if (*endptr != '\0') {
 			goto finish;
 		}

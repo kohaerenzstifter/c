@@ -148,15 +148,16 @@ int runSyncWithOutput(err_t *e, gchar **stdoutBuf, gchar **stderrBuf,
 {
 	int result = 0;
 	va_list vl;
-	char buffer[500];
+	gchar *buffer = NULL;
 
 	va_start(vl, format);
-	g_vsnprintf(buffer, sizeof(buffer), format, vl);
+	buffer = g_strdup_vprintf(format, vl);
 	va_end(vl);
 
 	terror(result = doRunSyncWithOutput(buffer, stdoutBuf, stderrBuf, e))
 
 finish:
+	g_free(buffer);
 	return result;
 }
 
@@ -166,15 +167,16 @@ int runSync(err_t *e, const char *format, ...)
 
 	int result = 0;
 	va_list vl;
-	char buffer[500];
+	gchar *buffer = NULL;
 
 	va_start(vl, format);
-	g_vsnprintf(buffer, sizeof(buffer), format, vl);
+	buffer = g_strdup_vprintf(format, vl);
 	va_end(vl);
 
 	terror(result = doRunSyncWithOutput(buffer, NULL, NULL, e))
 
 finish:
+	g_free(buffer);
 	return result;
 }
 

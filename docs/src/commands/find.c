@@ -212,8 +212,14 @@ gboolean cmdFind(context_t *context, GList *args)
 			continue;
 		}
 
-		terror(runSync(e, "ln -s ../unencrypted/%s %s/result/%s",
-				docName, baseDir, docName))
+		{
+			gchar *target = g_strdup_printf("../unencrypted/%s", docName);
+			gchar *linkPath = g_strdup_printf("%s/result/%s", baseDir, docName);
+			runQuoted2(e, "ln -s", target, linkPath);
+			g_free(target);
+			g_free(linkPath);
+			terror(failIfFalse(!hasFailed(e)))
+		}
 	}
 
 finish:
